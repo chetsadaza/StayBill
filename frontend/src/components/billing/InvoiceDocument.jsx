@@ -1,4 +1,5 @@
 import { formatTHB, formatBillingMonth } from '@/lib/utils';
+import { ROOM_TYPES } from '@/lib/constants';
 import InvoiceChargesTable from '@/components/billing/InvoiceChargesTable';
 
 export default function InvoiceDocument({ bill, settings, printRef, className = '' }) {
@@ -41,7 +42,7 @@ export default function InvoiceDocument({ bill, settings, printRef, className = 
           <h4 className="invoice-card-title">ข้อมูลห้องพัก</h4>
           <p className="invoice-card-value">ห้องพักหมายเลข {bill.room?.roomNumber}</p>
           <p className="invoice-card-sub">
-            ชั้น: {bill.room?.floor} | ประเภทห้อง: Standard
+            ชั้น: {bill.room?.floor || '-'} | ประเภทห้อง: {ROOM_TYPES[bill.room?.type] || 'ห้องเดี่ยว (Standard)'}
           </p>
         </div>
       </div>

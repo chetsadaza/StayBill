@@ -74,6 +74,7 @@ export const api = {
   deleteTenant: (id) => request(`/tenants/${id}`, { method: 'DELETE' }),
 
   // Bills
+  getPublicBill: (id) => request(`/public/bills/${id}`),
   getBills: (params) => {
     let query = '';
     if (params) {

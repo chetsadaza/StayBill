@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { getTenants, getTenant, createTenant, updateTenant, deleteTenant } = require('../controllers/tenantController');
 const { validateTenant } = require('../middleware/validation');
+const { protect } = require('../middleware/auth');
+
+router.use(protect);
 
 router.route('/')
   .get(getTenants)

@@ -30,12 +30,30 @@ exports.getSettings = async (req, res, next) => {
 // @route   PUT /api/settings
 exports.updateSettings = async (req, res, next) => {
   try {
+    const allowedFields = [
+      'dormitoryName',
+      'address',
+      'phone',
+      'defaultWaterRate',
+      'defaultElectricityRate',
+      'paymentQrImage',
+      'bankName',
+      'bankAccountName',
+      'bankAccountNumber'
+    ];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
+    }
+
     let settings = await Setting.findOne();
 
     if (!settings) {
-      settings = await Setting.create(req.body);
+      settings = await Setting.create(updates);
     } else {
-      settings = await Setting.findByIdAndUpdate(settings._id, req.body, {
+      settings = await Setting.findByIdAndUpdate(settings._id, updates, {
         new: true,
         runValidators: true
       });
@@ -76,8 +94,10 @@ exports.uploadQrImage = async (req, res, next) => {
       }
     }
 
-    // Save new image
-    const ext = imageBase64.match(/^data:image\/(\w+);/) ? imageBase64.match(/^data:image\/(\w+);/)[1] : 'png';
+    // Save new image (allow only safe raster image extensions)
+    const allowedExts = new Set(['png', 'jpg', 'jpeg', 'webp']);
+    const rawExt = imageBase64.match(/^data:image\/([a-zA-Z0-9]+);/)?.[1]?.toLowerCase() || 'png';
+    const ext = allowedExts.has(rawExt) ? rawExt : 'png';
     const filename = `qr-payment-${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${ext}`;
     const filePath = path.join(uploadDir, filename);
     fs.writeFileSync(filePath, imageBuffer);

@@ -9,9 +9,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 
-// Concurrency lock sets for admin verify
-const processingAdminRefs = new Set();
-const processingAdminBills = new Set();
+const { processingRefs, processingBills } = require('../utils/slipLocks');
 
 
 // @desc    Get all bills (filter by month)
@@ -24,7 +22,7 @@ exports.getBills = async (req, res, next) => {
     if (status) filter.status = status;
 
     const bills = await Bill.find(filter)
-      .populate('room', 'roomNumber floor')
+      .populate('room', 'roomNumber floor type')
       .populate('tenant', 'firstName lastName phone lineUserId')
       .sort({ createdAt: -1 });
 
@@ -76,6 +74,11 @@ exports.generateBills = async (req, res, next) => {
 
     for (const room of occupiedRooms) {
       try {
+        if (!room.tenant) {
+          errors.push(`ห้อง ${room.roomNumber}: สถานะมีผู้เช่าแต่ไม่พบข้อมูลผู้เช่าในระบบ`);
+          continue;
+        }
+
         // Check if bill already exists for this room/month
         const existingBill = await Bill.findOne({ room: room._id, billingMonth: month });
         if (existingBill) {
@@ -149,7 +152,7 @@ exports.generateBills = async (req, res, next) => {
     }
 
     const populatedBills = await Bill.find({ _id: { $in: bills.map(b => b._id) } })
-      .populate('room', 'roomNumber floor')
+      .populate('room', 'roomNumber floor type')
       .populate('tenant', 'firstName lastName phone lineUserId');
 
     res.status(201).json({
@@ -172,45 +175,73 @@ exports.updateBill = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'ไม่พบบิล' });
     }
 
-    // Recalculate if meter readings, charges, rent or discount changed
-    if (
-      req.body.waterCurrentMeter !== undefined || 
-      req.body.electricityCurrentMeter !== undefined ||
-      req.body.waterPreviousMeter !== undefined ||
-      req.body.electricityPreviousMeter !== undefined ||
-      req.body.additionalCharges !== undefined ||
-      req.body.monthlyRent !== undefined ||
-      req.body.discount !== undefined
-    ) {
-      const waterType = req.body.waterType || bill.waterType;
-      const waterRate = req.body.waterRate || bill.waterRate;
-      const waterPrev = req.body.waterPreviousMeter !== undefined ? req.body.waterPreviousMeter : bill.waterPreviousMeter;
-      const waterCurr = req.body.waterCurrentMeter !== undefined ? req.body.waterCurrentMeter : bill.waterCurrentMeter;
-
-      const water = calculateWater(waterType, waterRate, waterPrev, waterCurr);
-      req.body.waterUnits = water.units;
-      req.body.waterTotal = water.total;
-
-      const elecType = req.body.electricityType || bill.electricityType;
-      const elecRate = req.body.electricityRate || bill.electricityRate;
-      const elecPrev = req.body.electricityPreviousMeter !== undefined ? req.body.electricityPreviousMeter : bill.electricityPreviousMeter;
-      const elecCurr = req.body.electricityCurrentMeter !== undefined ? req.body.electricityCurrentMeter : bill.electricityCurrentMeter;
-
-      const electricity = calculateElectricity(elecType, elecRate, elecPrev, elecCurr);
-      req.body.electricityUnits = electricity.units;
-      req.body.electricityTotal = electricity.total;
-
-      const rent = req.body.monthlyRent || bill.monthlyRent;
-      const additionalCharges = req.body.additionalCharges || bill.additionalCharges;
-      const discount = req.body.discount !== undefined ? req.body.discount : bill.discount;
-      req.body.totalAmount = calculateTotal(rent, water.total, electricity.total, additionalCharges, discount);
+    const allowedFields = [
+      'monthlyRent',
+      'waterType',
+      'waterPreviousMeter',
+      'waterCurrentMeter',
+      'waterRate',
+      'electricityType',
+      'electricityPreviousMeter',
+      'electricityCurrentMeter',
+      'electricityRate',
+      'additionalCharges',
+      'discount',
+      'remarks',
+      'status'
+    ];
+    const updates = {};
+    for (const field of allowedFields) {
+      if (req.body[field] !== undefined) {
+        updates[field] = req.body[field];
+      }
     }
 
-    const updatedBill = await Bill.findByIdAndUpdate(req.params.id, req.body, {
+    // Recalculate if any pricing, type, rate, meter, charge, or discount field changed
+    const shouldRecalculate = [
+      'waterType',
+      'waterRate',
+      'waterPreviousMeter',
+      'waterCurrentMeter',
+      'electricityType',
+      'electricityRate',
+      'electricityPreviousMeter',
+      'electricityCurrentMeter',
+      'additionalCharges',
+      'monthlyRent',
+      'discount'
+    ].some(field => updates[field] !== undefined);
+
+    if (shouldRecalculate) {
+      const waterType = updates.waterType ?? bill.waterType;
+      const waterRate = updates.waterRate ?? bill.waterRate;
+      const waterPrev = updates.waterPreviousMeter ?? bill.waterPreviousMeter;
+      const waterCurr = updates.waterCurrentMeter ?? bill.waterCurrentMeter;
+
+      const water = calculateWater(waterType, waterRate, waterPrev, waterCurr);
+      updates.waterUnits = water.units;
+      updates.waterTotal = water.total;
+
+      const elecType = updates.electricityType ?? bill.electricityType;
+      const elecRate = updates.electricityRate ?? bill.electricityRate;
+      const elecPrev = updates.electricityPreviousMeter ?? bill.electricityPreviousMeter;
+      const elecCurr = updates.electricityCurrentMeter ?? bill.electricityCurrentMeter;
+
+      const electricity = calculateElectricity(elecType, elecRate, elecPrev, elecCurr);
+      updates.electricityUnits = electricity.units;
+      updates.electricityTotal = electricity.total;
+
+      const rent = updates.monthlyRent ?? bill.monthlyRent;
+      const additionalCharges = updates.additionalCharges ?? bill.additionalCharges;
+      const discount = updates.discount ?? bill.discount;
+      updates.totalAmount = calculateTotal(rent, water.total, electricity.total, additionalCharges, discount);
+    }
+
+    const updatedBill = await Bill.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true
     })
-      .populate('room', 'roomNumber floor')
+      .populate('room', 'roomNumber floor type')
       .populate('tenant', 'firstName lastName phone lineUserId');
 
     res.json({ success: true, data: updatedBill });
@@ -232,7 +263,7 @@ exports.payBill = async (req, res, next) => {
       },
       { new: true }
     )
-      .populate('room', 'roomNumber floor')
+      .populate('room', 'roomNumber floor type')
       .populate('tenant', 'firstName lastName phone lineUserId');
 
     if (!bill) {
@@ -272,10 +303,10 @@ exports.verifySlip = async (req, res, next) => {
   const billId = req.params.id;
 
   // Lock bill during processing to avoid race conditions
-  if (processingAdminBills.has(billId)) {
+  if (processingBills.has(billId)) {
     return res.status(400).json({ success: false, message: 'บิลนี้กำลังอยู่ในกระบวนการตรวจสอบสลิป กรุณารอสักครู่' });
   }
-  processingAdminBills.add(billId);
+  processingBills.add(billId);
 
   try {
     const { imageBase64 } = req.body;
@@ -340,10 +371,10 @@ exports.verifySlip = async (req, res, next) => {
     const actualReceiverAccount = slipResult.data.receiver?.account?.value || '';
 
     // Lock transaction reference to prevent duplicate spending
-    if (transRef && processingAdminRefs.has(transRef)) {
+    if (transRef && processingRefs.has(transRef)) {
       return res.status(400).json({ success: false, message: 'รหัสธุรกรรมนี้กำลังอยู่ระหว่างการประมวลผล' });
     }
-    if (transRef) processingAdminRefs.add(transRef);
+    if (transRef) processingRefs.add(transRef);
 
     try {
       // Check for duplicate in DB
@@ -492,13 +523,13 @@ exports.verifySlip = async (req, res, next) => {
       });
 
     } finally {
-      if (transRef) processingAdminRefs.delete(transRef);
+      if (transRef) processingRefs.delete(transRef);
     }
 
   } catch (error) {
     next(error);
   } finally {
-    processingAdminBills.delete(billId);
+    processingBills.delete(billId);
   }
 };
 

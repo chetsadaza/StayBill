@@ -2,6 +2,9 @@ const express = require('express');
 const router = express.Router();
 const { getBills, getBill, generateBills, updateBill, payBill, deleteBill, verifySlip } = require('../controllers/billController');
 const { validateBillGeneration } = require('../middleware/validation');
+const { protect } = require('../middleware/auth');
+
+router.use(protect);
 
 router.route('/')
   .get(getBills);

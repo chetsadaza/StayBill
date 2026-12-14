@@ -1,17 +1,14 @@
 const express = require('express');
 const router = express.Router();
 const { handleWebhook, sendBillNotification, generateRegisterToken, sendBillImageNotification } = require('../controllers/lineController');
+const { protect } = require('../middleware/auth');
 
-// Webhook endpoint
+// Webhook endpoint (public — verified via X-Line-Signature)
 router.post('/webhook', handleWebhook);
 
-// Generate LINE registration passcode for a tenant
-router.post('/generate-token/:tenantId', generateRegisterToken);
-
-// Send bill to tenant's LINE
-router.post('/send-bill/:billId', sendBillNotification);
-
-// Send bill image to tenant's LINE
-router.post('/send-bill-image/:billId', sendBillImageNotification);
+// Protected admin LINE actions
+router.post('/generate-token/:tenantId', protect, generateRegisterToken);
+router.post('/send-bill/:billId', protect, sendBillNotification);
+router.post('/send-bill-image/:billId', protect, sendBillImageNotification);
 
 module.exports = router;

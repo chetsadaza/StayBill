@@ -7,9 +7,7 @@ const Setting = require('../models/Setting');
 const SlipVerificationLog = require('../models/SlipVerificationLog');
 const { verifySlipWithSlipOk, parseSlipDate, matchMaskedAccount } = require('../utils/helpers');
 
-// Lock sets for slip concurrency control
-const processingUsers = new Set();
-const processingRefs = new Set();
+const { processingUsers, processingRefs, processingBills } = require('../utils/slipLocks');
 
 const LINE_CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET;
 const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
@@ -51,14 +49,18 @@ async function lineReply(replyToken, messages) {
 }
 
 // ==============================
-// Verify LINE Signature
+// Verify LINE Signature (constant-time)
 // ==============================
 function verifySignature(body, signature) {
+  if (!LINE_CHANNEL_SECRET || !body || !signature) return false;
   const hash = crypto
     .createHmac('SHA256', LINE_CHANNEL_SECRET)
     .update(body)
     .digest('base64');
-  return hash === signature;
+  const hashBuf = Buffer.from(hash, 'utf8');
+  const sigBuf = Buffer.from(signature, 'utf8');
+  if (hashBuf.length !== sigBuf.length) return false;
+  return crypto.timingSafeEqual(hashBuf, sigBuf);
 }
 
 // ==============================
@@ -350,18 +352,32 @@ exports.handleWebhook = async (req, res) => {
               continue;
             }
 
-            // Mark bill as paid
-            matchedBill.isPaid = true;
-            matchedBill.paidDate = parseSlipDate(slipResult.data) || new Date();
-            matchedBill.status = 'paid';
-            matchedBill.transRef = transRef;
-            matchedBill.slipUrl = slipUrl;
-            if (transRef) {
-              matchedBill.remarks = matchedBill.remarks 
-                ? `${matchedBill.remarks} (โอนผ่าน LINE Ref: ${transRef})`
-                : `โอนผ่าน LINE Ref: ${transRef}`;
+            const matchedBillId = String(matchedBill._id);
+            if (processingBills.has(matchedBillId)) {
+              await lineReply(event.replyToken, [{
+                type: 'text',
+                text: '⏳ บิลนี้กำลังอยู่ในกระบวนการตรวจสอบสลิป กรุณารอสักครู่ค่ะ'
+              }]);
+              continue;
             }
-            await matchedBill.save();
+            processingBills.add(matchedBillId);
+
+            try {
+              // Mark bill as paid
+              matchedBill.isPaid = true;
+              matchedBill.paidDate = parseSlipDate(slipResult.data) || new Date();
+              matchedBill.status = 'paid';
+              matchedBill.transRef = transRef;
+              matchedBill.slipUrl = slipUrl;
+              if (transRef) {
+                matchedBill.remarks = matchedBill.remarks 
+                  ? `${matchedBill.remarks} (โอนผ่าน LINE Ref: ${transRef})`
+                  : `โอนผ่าน LINE Ref: ${transRef}`;
+              }
+              await matchedBill.save();
+            } finally {
+              processingBills.delete(matchedBillId);
+            }
 
             // Log successful verification
             await SlipVerificationLog.create({

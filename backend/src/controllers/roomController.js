@@ -37,11 +37,31 @@ exports.getRoom = async (req, res, next) => {
   }
 };
 
+const ALLOWED_ROOM_FIELDS = [
+  'roomNumber',
+  'floor',
+  'type',
+  'monthlyRent',
+  'waterType',
+  'waterRate',
+  'electricityType',
+  'electricityRate',
+  'status'
+];
+
+const pickRoomFields = (body) => {
+  const data = {};
+  for (const field of ALLOWED_ROOM_FIELDS) {
+    if (body[field] !== undefined) data[field] = body[field];
+  }
+  return data;
+};
+
 // @desc    Create room
 // @route   POST /api/rooms
 exports.createRoom = async (req, res, next) => {
   try {
-    const room = await Room.create(req.body);
+    const room = await Room.create(pickRoomFields(req.body));
     res.status(201).json({ success: true, data: room });
   } catch (error) {
     if (error.code === 11000) {
@@ -55,7 +75,7 @@ exports.createRoom = async (req, res, next) => {
 // @route   PUT /api/rooms/:id
 exports.updateRoom = async (req, res, next) => {
   try {
-    const room = await Room.findByIdAndUpdate(req.params.id, req.body, {
+    const room = await Room.findByIdAndUpdate(req.params.id, pickRoomFields(req.body), {
       new: true,
       runValidators: true
     });

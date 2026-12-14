@@ -71,7 +71,7 @@ export default function ReportsPage() {
     
     // CSV headers
     let csvContent = "data:text/csv;charset=utf-8,\uFEFF"; // Add BOM for Excel Thai language support
-    csvContent += "เดือน,ยอดรวมค่าเช่า,ยอดรวมค่าน้ำ,ยอดรวมค่าไฟ,รายรับอื่นๆ,รายรับสุทธิ (บาท)\n";
+    csvContent += "เดือน,ยอดรวมค่าเช่า,ยอดรวมค่าน้ำ,ยอดรวมค่าไฟ,รายรับอื่นๆ,ส่วนลด,รายรับสุทธิ (บาท)\n";
 
     // Row data
     const months = [
@@ -81,7 +81,7 @@ export default function ReportsPage() {
     ];
 
     reportData.monthly.forEach((item, idx) => {
-      csvContent += `${months[idx]},${item.rentRevenue},${item.waterRevenue},${item.electricityRevenue},${item.otherRevenue},${item.totalRevenue}\n`;
+      csvContent += `${months[idx]},${item.rentRevenue},${item.waterRevenue},${item.electricityRevenue},${item.otherRevenue},${item.discountTotal || 0},${item.totalRevenue}\n`;
     });
 
     // Download trigger
@@ -317,13 +317,14 @@ export default function ReportsPage() {
                 <th>ค่าน้ำสุทธิ</th>
                 <th>ค่าไฟสุทธิ</th>
                 <th>อื่นๆ/บริการเสริม</th>
+                <th>ส่วนลด</th>
                 <th style={{ color: 'var(--accent-primary)' }}>ยอดรายรับจริง</th>
               </tr>
             </thead>
             <tbody>
               {loading ? (
                 <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '24px' }}>กำลังโหลดข้อมูลรายงานรายรับ...</td>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '24px' }}>กำลังโหลดข้อมูลรายงานรายรับ...</td>
                 </tr>
               ) : reportData?.monthly ? (
                 reportData.monthly.map((monthItem, idx) => (
@@ -334,12 +335,15 @@ export default function ReportsPage() {
                     <td>{formatTHB(monthItem.waterRevenue)}</td>
                     <td>{formatTHB(monthItem.electricityRevenue)}</td>
                     <td>{formatTHB(monthItem.otherRevenue)}</td>
+                    <td style={{ color: monthItem.discountTotal > 0 ? 'var(--color-danger)' : 'var(--text-muted)' }}>
+                      {monthItem.discountTotal > 0 ? `-${formatTHB(monthItem.discountTotal)}` : formatTHB(0)}
+                    </td>
                     <td style={{ fontWeight: 700, color: 'var(--color-success)' }}>{formatTHB(monthItem.totalRevenue)}</td>
                   </tr>
                 ))
               ) : (
                 <tr>
-                  <td colSpan="7" style={{ textAlign: 'center', padding: '24px' }}>ไม่มีข้อมูลรายงาน</td>
+                  <td colSpan="8" style={{ textAlign: 'center', padding: '24px' }}>ไม่มีข้อมูลรายงาน</td>
                 </tr>
               )}
             </tbody>
@@ -446,6 +450,14 @@ export default function ReportsPage() {
                               <span className="mobile-card-label">อื่นๆ/เสริม:</span>
                               <span className="mobile-card-value">{formatTHB(monthItem.otherRevenue)}</span>
                             </div>
+                            {monthItem.discountTotal > 0 && (
+                              <div className="mobile-card-row">
+                                <span className="mobile-card-label">ส่วนลด:</span>
+                                <span className="mobile-card-value" style={{ color: 'var(--color-danger)' }}>
+                                  -{formatTHB(monthItem.discountTotal)}
+                                </span>
+                              </div>
+                            )}
                             <div className="mobile-card-row" style={{ borderTop: '1px dashed var(--border-color)', paddingTop: '6px', marginTop: '4px' }}>
                               <span className="mobile-card-label" style={{ fontWeight: 700 }}>ยอดรวมรายรับจริง:</span>
                               <span className="mobile-card-value" style={{ fontWeight: 700, color: 'var(--color-success)' }}>

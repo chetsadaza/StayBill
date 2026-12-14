@@ -26,12 +26,11 @@ export default function ShareBillPage() {
   useEffect(() => {
     const fetchBill = async () => {
       try {
-        const [billRes, settingsRes] = await Promise.all([
-          api.getBill(params.id),
-          api.getSettings()
-        ]);
-        if (billRes.success) setBill(billRes.data);
-        if (settingsRes.success) setSettings(settingsRes.data);
+        const res = await api.getPublicBill(params.id);
+        if (res.success && res.data) {
+          setBill(res.data.bill);
+          setSettings(res.data.settings);
+        }
       } catch (err) {
         setError('ไม่พบใบแจ้งหนี้ หรือลิงก์ไม่ถูกต้อง');
       } finally {
@@ -73,7 +72,7 @@ export default function ShareBillPage() {
         heightLeft -= pageHeight;
       }
 
-      pdf.save(`ใบแจ้งหนี้_ห้อง${bill.room.roomNumber}_${bill.billingMonth}.pdf`);
+      pdf.save(`ใบแจ้งหนี้_ห้อง${bill.room?.roomNumber || 'unknown'}_${bill.billingMonth}.pdf`);
       showToast('ดาวน์โหลด PDF สำเร็จ', 'success');
     } catch (err) {
       console.error('Failed to generate PDF', err);
@@ -93,7 +92,7 @@ export default function ShareBillPage() {
       const imgData = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = `ใบแจ้งหนี้_ห้อง${bill.room.roomNumber}_${bill.billingMonth}.png`;
+      link.download = `ใบแจ้งหนี้_ห้อง${bill.room?.roomNumber || 'unknown'}_${bill.billingMonth}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);

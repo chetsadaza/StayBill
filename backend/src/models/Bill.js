@@ -83,8 +83,7 @@ const billSchema = new mongoose.Schema({
   },
   transRef: {
     type: String,
-    default: null,
-    index: true
+    default: null
   },
   slipUrl: {
     type: String,
@@ -96,5 +95,11 @@ const billSchema = new mongoose.Schema({
 
 // Compound index to prevent duplicate bills
 billSchema.index({ room: 1, billingMonth: 1 }, { unique: true });
+
+// Unique partial index to prevent the same bank slip transRef from paying two bills
+billSchema.index(
+  { transRef: 1 },
+  { unique: true, partialFilterExpression: { transRef: { $type: 'string' } } }
+);
 
 module.exports = mongoose.model('Bill', billSchema);

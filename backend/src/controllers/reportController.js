@@ -55,11 +55,17 @@ exports.getSummary = async (req, res, next) => {
 exports.getRevenueReport = async (req, res, next) => {
   try {
     const { year } = req.query;
-    const targetYear = year || new Date().getFullYear();
+    let targetYear = new Date().getFullYear();
+    if (year !== undefined && year !== '') {
+      if (!/^\d{4}$/.test(String(year))) {
+        return res.status(400).json({ success: false, message: 'รูปแบบปีไม่ถูกต้อง (ต้องเป็นตัวเลข 4 หลัก)' });
+      }
+      targetYear = parseInt(year, 10);
+    }
 
-    // Get all bills for the year
+    // Get all bills for the year (safe validated 4-digit year prefix)
     const bills = await Bill.find({
-      billingMonth: { $regex: `^${targetYear}` }
+      billingMonth: { $regex: `^${targetYear}-` }
     });
 
     // Group by month
@@ -73,6 +79,7 @@ exports.getRevenueReport = async (req, res, next) => {
         waterRevenue: 0,
         electricityRevenue: 0,
         otherRevenue: 0,
+        discountTotal: 0,
         paidCount: 0,
         unpaidCount: 0,
         totalBills: 0
@@ -89,8 +96,9 @@ exports.getRevenueReport = async (req, res, next) => {
           data.rentRevenue += bill.monthlyRent;
           data.waterRevenue += bill.waterTotal;
           data.electricityRevenue += bill.electricityTotal;
-          const additionalTotal = (bill.additionalCharges || []).reduce((s, c) => s + c.amount, 0);
+          const additionalTotal = (bill.additionalCharges || []).reduce((s, c) => s + (c.amount || 0), 0);
           data.otherRevenue += additionalTotal;
+          data.discountTotal += bill.discount || 0;
         } else {
           data.unpaidCount++;
         }

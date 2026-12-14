@@ -37,16 +37,23 @@ export default function RootLayout({ children }) {
     localStorage.setItem('staybill-theme', newTheme);
   };
 
-  // Authentication check
+  // Authentication check (avoid re-fetching /auth/me on every route click once verified)
   useEffect(() => {
     const checkAuth = async () => {
       const token = localStorage.getItem('staybill-token');
 
       if (!token) {
+        setUser(null);
         setAuthChecked(true);
         if (!isPublicPage) {
           router.replace('/login');
         }
+        return;
+      }
+
+      // Already authenticated in state — skip redundant /auth/me call on navigation
+      if (user) {
+        setAuthChecked(true);
         return;
       }
 
@@ -56,6 +63,7 @@ export default function RootLayout({ children }) {
           setUser(res.data);
         } else {
           localStorage.removeItem('staybill-token');
+          setUser(null);
           if (!isPublicPage) {
             router.replace('/login');
           }
@@ -63,6 +71,7 @@ export default function RootLayout({ children }) {
       } catch (err) {
         console.error('Auth check failed', err);
         localStorage.removeItem('staybill-token');
+        setUser(null);
         if (!isPublicPage) {
           router.replace('/login');
         }
@@ -72,7 +81,7 @@ export default function RootLayout({ children }) {
     };
 
     checkAuth();
-  }, [pathname]);
+  }, [pathname, user, isPublicPage, router]);
 
   // Fetch dormitory name for sidebar/header
   useEffect(() => {

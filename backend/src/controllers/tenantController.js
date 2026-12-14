@@ -36,16 +36,36 @@ exports.getTenant = async (req, res, next) => {
   }
 };
 
+const ALLOWED_TENANT_FIELDS = [
+  'firstName',
+  'lastName',
+  'phone',
+  'idCard',
+  'room',
+  'moveInDate',
+  'moveOutDate',
+  'isActive'
+];
+
+const pickTenantFields = (body) => {
+  const data = {};
+  for (const field of ALLOWED_TENANT_FIELDS) {
+    if (body[field] !== undefined) data[field] = body[field];
+  }
+  if (data.room === '') data.room = null;
+  return data;
+};
+
 // @desc    Create tenant & assign to room
 // @route   POST /api/tenants
 exports.createTenant = async (req, res, next) => {
   try {
-    if (req.body.room === '') req.body.room = null;
-    const tenant = await Tenant.create(req.body);
+    const tenantData = pickTenantFields(req.body);
+    const tenant = await Tenant.create(tenantData);
 
     // If room is assigned, update room status
-    if (req.body.room) {
-      await Room.findByIdAndUpdate(req.body.room, {
+    if (tenantData.room) {
+      await Room.findByIdAndUpdate(tenantData.room, {
         status: 'occupied',
         tenant: tenant._id
       });
@@ -64,41 +84,46 @@ exports.createTenant = async (req, res, next) => {
 // @route   PUT /api/tenants/:id
 exports.updateTenant = async (req, res, next) => {
   try {
-    if (req.body.room === '') req.body.room = null;
+    const updates = pickTenantFields(req.body);
     const oldTenant = await Tenant.findById(req.params.id);
     if (!oldTenant) {
       return res.status(404).json({ success: false, message: 'ไม่พบผู้เช่า' });
     }
 
-    // If room changed, update old room and new room
-    if (req.body.room && req.body.room !== String(oldTenant.room)) {
-      // Free old room
-      if (oldTenant.room) {
-        await Room.findByIdAndUpdate(oldTenant.room, {
-          status: 'available',
-          tenant: null
-        });
-      }
-      // Assign new room
-      await Room.findByIdAndUpdate(req.body.room, {
-        status: 'occupied',
-        tenant: oldTenant._id
-      });
-    }
+    const oldRoomId = oldTenant.room ? String(oldTenant.room) : null;
+    const isDeactivating = updates.isActive === false && oldTenant.isActive === true;
 
     // If tenant is being deactivated (moved out)
-    if (req.body.isActive === false && oldTenant.isActive === true) {
-      if (oldTenant.room) {
-        await Room.findByIdAndUpdate(oldTenant.room, {
+    if (isDeactivating) {
+      if (oldRoomId) {
+        await Room.findByIdAndUpdate(oldRoomId, {
           status: 'available',
           tenant: null
         });
       }
-      req.body.moveOutDate = new Date();
-      req.body.room = null;
+      updates.moveOutDate = updates.moveOutDate || new Date();
+      updates.room = null;
+    } else if (updates.room !== undefined) {
+      const newRoomId = updates.room ? String(updates.room) : null;
+      if (newRoomId !== oldRoomId) {
+        // Free old room if tenant previously had one
+        if (oldRoomId) {
+          await Room.findByIdAndUpdate(oldRoomId, {
+            status: 'available',
+            tenant: null
+          });
+        }
+        // Assign new room if provided
+        if (newRoomId) {
+          await Room.findByIdAndUpdate(newRoomId, {
+            status: 'occupied',
+            tenant: oldTenant._id
+          });
+        }
+      }
     }
 
-    const tenant = await Tenant.findByIdAndUpdate(req.params.id, req.body, {
+    const tenant = await Tenant.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true
     }).populate('room', 'roomNumber floor status');

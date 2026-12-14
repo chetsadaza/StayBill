@@ -104,33 +104,35 @@ export default function BillingPage() {
     try {
       const roomsRes = await api.getRooms({ status: 'occupied' });
       if (roomsRes.success) {
-        // For each room, try to pre-populate previous meter values based on their last bills
+        // Fetch all bills ONCE before looping over rooms (avoids N+1 API calls)
+        let allBills = [];
+        try {
+          const allBillsRes = await api.getBills();
+          if (allBillsRes.success && Array.isArray(allBillsRes.data)) {
+            allBills = allBillsRes.data;
+          }
+        } catch (err) {
+          console.error('Failed to fetch previous bills for meter pre-fill', err);
+        }
+
+        // Index latest bill per roomId
+        const latestBillByRoom = new Map();
+        for (const b of allBills) {
+          const rId = b.room?._id ? String(b.room._id) : null;
+          if (!rId) continue;
+          const existing = latestBillByRoom.get(rId);
+          if (!existing || b.billingMonth.localeCompare(existing.billingMonth) > 0) {
+            latestBillByRoom.set(rId, b);
+          }
+        }
+
         const occupiedRooms = roomsRes.data;
         const initialMeterForm = [];
 
         for (const room of occupiedRooms) {
-          // Default previous readings
-          let prevWater = 0;
-          let prevElec = 0;
-
-          // Fetch last bill of this room to get current meter as the next previous meter
-          try {
-            // Get all bills for this room
-            const roomBills = await api.getBills();
-            if (roomBills.success && roomBills.data.length > 0) {
-              // Sort by date
-              const sorted = roomBills.data
-                .filter(b => String(b.room._id) === String(room._id))
-                .sort((a, b) => b.billingMonth.localeCompare(a.billingMonth));
-              
-              if (sorted.length > 0) {
-                prevWater = sorted[0].waterCurrentMeter || 0;
-                prevElec = sorted[0].electricityCurrentMeter || 0;
-              }
-            }
-          } catch (err) {
-            console.error('Failed to fetch last bill for room', room.roomNumber, err);
-          }
+          const latestBill = latestBillByRoom.get(String(room._id));
+          const prevWater = latestBill?.waterCurrentMeter || 0;
+          const prevElec = latestBill?.electricityCurrentMeter || 0;
 
           const needsMeter = room.waterType === 'unit' || room.electricityType === 'unit';
           initialMeterForm.push({
@@ -206,33 +208,38 @@ export default function BillingPage() {
   };
 
   const handleAddCharge = (roomIndex) => {
-    setMeterForm(prev => {
-      const updated = [...prev];
-      updated[roomIndex].additionalCharges.push({ description: 'บริการอินเทอร์เน็ต/อื่นๆ', amount: 100 });
-      updated[roomIndex].selected = true; // Auto select on new charge
-      return updated;
-    });
+    setMeterForm(prev => prev.map((room, idx) => {
+      if (idx !== roomIndex) return room;
+      return {
+        ...room,
+        additionalCharges: [...room.additionalCharges, { description: 'บริการอินเทอร์เน็ต/อื่นๆ', amount: 100 }],
+        selected: true // Auto select on new charge
+      };
+    }));
   };
 
   const handleRemoveCharge = (roomIndex, chargeIndex) => {
-    setMeterForm(prev => {
-      const updated = [...prev];
-      updated[roomIndex].additionalCharges.splice(chargeIndex, 1);
-      return updated;
-    });
+    setMeterForm(prev => prev.map((room, idx) => {
+      if (idx !== roomIndex) return room;
+      return {
+        ...room,
+        additionalCharges: room.additionalCharges.filter((_, cIdx) => cIdx !== chargeIndex)
+      };
+    }));
   };
 
   const handleChargeChange = (roomIndex, chargeIndex, field, value) => {
-    setMeterForm(prev => {
-      const updated = [...prev];
-      const parsedVal = field === 'amount' ? (value === '' ? '' : Number(value)) : value;
-      updated[roomIndex].additionalCharges[chargeIndex] = {
-        ...updated[roomIndex].additionalCharges[chargeIndex],
-        [field]: parsedVal
+    const parsedVal = field === 'amount' ? (value === '' ? '' : Number(value)) : value;
+    setMeterForm(prev => prev.map((room, idx) => {
+      if (idx !== roomIndex) return room;
+      return {
+        ...room,
+        additionalCharges: room.additionalCharges.map((charge, cIdx) =>
+          cIdx === chargeIndex ? { ...charge, [field]: parsedVal } : charge
+        ),
+        selected: true // Auto select on charge change
       };
-      updated[roomIndex].selected = true; // Auto select on charge change
-      return updated;
-    });
+    }));
   };
 
   const handleGenerateSubmit = async (e) => {
@@ -387,7 +394,7 @@ export default function BillingPage() {
         heightLeft -= pageHeight;
       }
 
-      pdf.save(`ใบแจ้งหนี้_ห้อง${activeBill.room.roomNumber}_${activeBill.billingMonth}.pdf`);
+      pdf.save(`ใบแจ้งหนี้_ห้อง${activeBill.room?.roomNumber || 'unknown'}_${activeBill.billingMonth}.pdf`);
       showToast('ดาวน์โหลด PDF สำเร็จ', 'success');
     } catch (err) {
       console.error('Failed to generate PDF', err);
@@ -409,7 +416,7 @@ export default function BillingPage() {
       
       const link = document.createElement('a');
       link.href = imgData;
-      link.download = `ใบแจ้งหนี้_ห้อง${activeBill.room.roomNumber}_${activeBill.billingMonth}.png`;
+      link.download = `ใบแจ้งหนี้_ห้อง${activeBill.room?.roomNumber || 'unknown'}_${activeBill.billingMonth}.png`;
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
@@ -503,7 +510,7 @@ export default function BillingPage() {
                             <button 
                               className="btn btn-primary" 
                               style={{ padding: '6px 12px', fontSize: '0.8rem', background: 'var(--color-success)' }}
-                              onClick={() => handlePayBill(bill._id, bill.room.roomNumber)}
+                              onClick={() => handlePayBill(bill._id, bill.room?.roomNumber || '-')}
                             >
                               <MdCheckCircle size={14} /> จ่ายแล้ว
                             </button>
@@ -519,7 +526,7 @@ export default function BillingPage() {
                               id={`slip-upload-${bill._id}`} 
                               accept="image/*"
                               style={{ display: 'none' }}
-                              onChange={(e) => handleSlipUpload(bill._id, bill.room.roomNumber, e)}
+                              onChange={(e) => handleSlipUpload(bill._id, bill.room?.roomNumber || '-', e)}
                             />
                           </>
                         )}
@@ -528,7 +535,7 @@ export default function BillingPage() {
                           <button 
                             className="btn btn-primary" 
                             style={{ padding: '6px 12px', fontSize: '0.8rem', background: '#06c755' }}
-                            onClick={() => handleSendLine(bill, bill.room?.roomNumber)}
+                            onClick={() => handleSendLine(bill, bill.room?.roomNumber || '-')}
                           >
                             <MdSend size={14} /> ส่ง LINE
                           </button>
@@ -537,7 +544,7 @@ export default function BillingPage() {
                         <button 
                           className="btn btn-danger" 
                           style={{ padding: '6px' }}
-                          onClick={() => handleDeleteBill(bill._id, bill.room.roomNumber)}
+                          onClick={() => handleDeleteBill(bill._id, bill.room?.roomNumber || '-')}
                         >
                           <MdDelete size={14} />
                         </button>
@@ -596,7 +603,7 @@ export default function BillingPage() {
                       <button 
                         className="btn btn-primary" 
                         style={{ background: 'var(--color-success)' }}
-                        onClick={() => handlePayBill(bill._id, bill.room.roomNumber)}
+                        onClick={() => handlePayBill(bill._id, bill.room?.roomNumber || '-')}
                       >
                         <MdCheckCircle size={14} /> จ่ายแล้ว
                       </button>
@@ -612,7 +619,7 @@ export default function BillingPage() {
                         id={`slip-upload-mobile-${bill._id}`} 
                         accept="image/*"
                         style={{ display: 'none' }}
-                        onChange={(e) => handleSlipUpload(bill._id, bill.room.roomNumber, e)}
+                        onChange={(e) => handleSlipUpload(bill._id, bill.room?.roomNumber || '-', e)}
                       />
                     </>
                   )}
@@ -621,7 +628,7 @@ export default function BillingPage() {
                     <button 
                       className="btn btn-primary" 
                       style={{ background: '#06c755', flex: '1' }}
-                      onClick={() => handleSendLine(bill, bill.room?.roomNumber)}
+                      onClick={() => handleSendLine(bill, bill.room?.roomNumber || '-')}
                     >
                       <MdSend size={14} /> ส่ง LINE
                     </button>
@@ -630,7 +637,7 @@ export default function BillingPage() {
                   <button 
                     className="btn btn-danger" 
                     style={{ flex: '0 0 42px', padding: '8px' }}
-                    onClick={() => handleDeleteBill(bill._id, bill.room.roomNumber)}
+                    onClick={() => handleDeleteBill(bill._id, bill.room?.roomNumber || '-')}
                   >
                     <MdDelete size={16} />
                   </button>

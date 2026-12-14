@@ -16,7 +16,8 @@ const userSchema = new mongoose.Schema({
   },
   password: {
     type: String,
-    required: [true, 'กรุณาระบุรหัสผ่าน']
+    required: [true, 'กรุณาระบุรหัสผ่าน'],
+    select: false
   },
   role: {
     type: String,
@@ -46,14 +47,25 @@ userSchema.pre('save', function(next) {
   }
 });
 
-// Method to verify password
+// Ensure password hash is never serialized to JSON
+userSchema.set('toJSON', {
+  transform: function(_doc, ret) {
+    delete ret.password;
+    return ret;
+  }
+});
+
+// Method to verify password using constant-time comparison
 userSchema.methods.matchPassword = function(enteredPassword) {
   try {
+    if (!this.password) return false;
     const parts = this.password.split(':');
     if (parts.length !== 2) return false;
     const [salt, key] = parts;
+    const keyBuffer = Buffer.from(key, 'hex');
     const hashedBuffer = crypto.scryptSync(enteredPassword, salt, 64);
-    return key === hashedBuffer.toString('hex');
+    if (keyBuffer.length !== hashedBuffer.length) return false;
+    return crypto.timingSafeEqual(keyBuffer, hashedBuffer);
   } catch (err) {
     console.error('Password match error:', err);
     return false;
