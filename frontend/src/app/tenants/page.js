@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
-import { MdAdd, MdEdit, MdDelete, MdClose, MdExitToApp, MdPhone, MdAssignmentInd, MdSend, MdLink, MdLinkOff, MdContentCopy } from 'react-icons/md';
+import { MdAdd, MdEdit, MdDelete, MdClose, MdExitToApp, MdPhone, MdAssignmentInd, MdSend, MdLink, MdLinkOff, MdContentCopy, MdCheckCircle } from 'react-icons/md';
 import Toast from '@/components/ui/Toast';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 
@@ -30,7 +30,7 @@ export default function TenantsPage() {
   const [activeFilter, setActiveFilter] = useState('true'); // 'true' = active, 'false' = historic, '' = all
 
   // LINE connection modal
-  const [lineModal, setLineModal] = useState({ show: false, token: null, expiresAt: null, tenantName: '', loading: false });
+  const [lineModal, setLineModal] = useState({ show: false, tenantId: null, token: null, expiresAt: null, tenantName: '', loading: false, connected: false });
 
   // Custom alert states
   const [toast, setToast] = useState({ show: false, message: '', type: 'success' });
@@ -86,6 +86,40 @@ export default function TenantsPage() {
       fetchAvailableRooms();
     }
   }, [isModalOpen]);
+
+  // Poll tenant LINE link status while the LINE register modal is open
+  useEffect(() => {
+    if (!lineModal.show || !lineModal.tenantId || lineModal.loading || lineModal.connected) {
+      return;
+    }
+
+    let cancelled = false;
+    const tenantId = lineModal.tenantId;
+    const tenantName = lineModal.tenantName;
+
+    const checkConnection = async () => {
+      try {
+        const res = await api.getTenant(tenantId);
+        if (!cancelled && res.success && res.data?.lineUserId) {
+          setLineModal(prev => (
+            prev.tenantId === tenantId ? { ...prev, connected: true } : prev
+          ));
+          setTenants(prev => prev.map(t => (
+            t._id === tenantId ? { ...t, lineUserId: res.data.lineUserId } : t
+          )));
+          setToast({ show: true, message: `เชื่อมต่อ LINE สำหรับคุณ${tenantName} สำเร็จแล้ว`, type: 'success' });
+        }
+      } catch (err) {
+        console.error('Error polling LINE connection status', err);
+      }
+    };
+
+    const intervalId = setInterval(checkConnection, 3000);
+    return () => {
+      cancelled = true;
+      clearInterval(intervalId);
+    };
+  }, [lineModal.show, lineModal.tenantId, lineModal.loading, lineModal.connected, lineModal.tenantName]);
 
   const handleOpenAddModal = () => {
     setEditingTenant(null);
@@ -150,16 +184,36 @@ export default function TenantsPage() {
   };
 
   // LINE connection
+  const closeLineModal = async () => {
+    const closingTenantId = lineModal.tenantId;
+    const wasConnected = lineModal.connected;
+    setLineModal({ show: false, tenantId: null, token: null, expiresAt: null, tenantName: '', loading: false, connected: false });
+
+    // If closed before the polling tick detected the link, check once in the background
+    if (closingTenantId && !wasConnected) {
+      try {
+        const res = await api.getTenant(closingTenantId);
+        if (res.success && res.data?.lineUserId) {
+          setTenants(prev => prev.map(t => (
+            t._id === closingTenantId ? { ...t, lineUserId: res.data.lineUserId } : t
+          )));
+        }
+      } catch (err) {
+        console.error('Failed to refresh tenant LINE status on close', err);
+      }
+    }
+  };
+
   const handleConnectLine = async (tenantId, tenantName) => {
     try {
-      setLineModal({ show: true, token: null, expiresAt: null, tenantName, loading: true });
+      setLineModal({ show: true, tenantId, token: null, expiresAt: null, tenantName, loading: true, connected: false });
       const res = await api.generateLineToken(tenantId);
       if (res.success) {
         setLineModal(prev => ({ ...prev, token: res.data.token, expiresAt: res.data.expiresAt, loading: false }));
       }
     } catch (err) {
       showToast(err.message || 'ไม่สามารถสร้างรหัสเชื่อมต่อ LINE ได้', 'error');
-      setLineModal({ show: false, token: null, expiresAt: null, tenantName: '', loading: false });
+      setLineModal({ show: false, tenantId: null, token: null, expiresAt: null, tenantName: '', loading: false, connected: false });
     }
   };
 
@@ -628,13 +682,35 @@ export default function TenantsPage() {
               <h3 style={{ fontSize: '1.15rem', display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <span style={{ color: '#06c755', fontSize: '1.3rem' }}>●</span> เชื่อมต่อ LINE
               </h3>
-              <button style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }} onClick={() => setLineModal({ show: false, token: null, expiresAt: null, tenantName: '', loading: false })}>
+              <button style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', cursor: 'pointer' }} onClick={closeLineModal}>
                 <MdClose size={24} />
               </button>
             </div>
             <div className="modal-body" style={{ padding: '24px', textAlign: 'center' }}>
               {lineModal.loading ? (
                 <div style={{ padding: '30px', color: 'var(--text-secondary)' }}>กำลังสร้างรหัส...</div>
+              ) : lineModal.connected ? (
+                <div style={{ padding: '16px 8px' }}>
+                  <div style={{
+                    width: '68px',
+                    height: '68px',
+                    borderRadius: '50%',
+                    background: 'rgba(6,199,85,0.14)',
+                    color: '#06c755',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    margin: '0 auto 16px'
+                  }}>
+                    <MdCheckCircle size={42} />
+                  </div>
+                  <h4 style={{ fontSize: '1.2rem', fontWeight: 700, color: '#06c755', marginBottom: '8px' }}>
+                    เชื่อมต่อ LINE สำเร็จแล้ว!
+                  </h4>
+                  <p style={{ color: 'var(--text-secondary)', fontSize: '0.92rem', lineHeight: 1.6 }}>
+                    บัญชี LINE ของ <strong style={{ color: 'var(--text-primary)' }}>คุณ{lineModal.tenantName}</strong> เชื่อมต่อกับระบบเรียบร้อยแล้ว สามารถส่งใบแจ้งหนี้ผ่าน LINE ได้ทันที
+                  </p>
+                </div>
               ) : (
                 <>
                   <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: '8px' }}>
@@ -657,11 +733,14 @@ export default function TenantsPage() {
                   </div>
                   <button
                     className="btn btn-secondary"
-                    style={{ margin: '0 auto 16px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
+                    style={{ margin: '0 auto 12px', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.85rem' }}
                     onClick={copyToken}
                   >
                     <MdContentCopy size={16} /> คัดลอกรหัส
                   </button>
+                  <p style={{ fontSize: '0.8rem', color: '#06c755', marginBottom: '16px' }}>
+                    ● กำลังรอผู้เช่าพิมพ์รหัสใน LINE... (อัปเดตอัตโนมัติ)
+                  </p>
                   <div style={{ background: 'rgba(255,255,255,0.03)', border: '1px solid var(--border-color)', borderRadius: '12px', padding: '16px', textAlign: 'left', fontSize: '0.85rem', color: 'var(--text-secondary)', lineHeight: 1.7 }}>
                     <p style={{ fontWeight: 600, color: 'var(--text-primary)', marginBottom: '8px' }}>วิธีใช้งาน:</p>
                     <p>1. บอกผู้เช่าให้แอดเพื่อนกับ LINE Bot ของหอพัก</p>
@@ -675,7 +754,12 @@ export default function TenantsPage() {
               )}
             </div>
             <div className="modal-footer">
-              <button className="btn btn-secondary" onClick={() => setLineModal({ show: false, token: null, expiresAt: null, tenantName: '', loading: false })}>ปิด</button>
+              <button
+                className={`btn ${lineModal.connected ? 'btn-primary' : 'btn-secondary'}`}
+                onClick={closeLineModal}
+              >
+                {lineModal.connected ? 'เสร็จสิ้น' : 'ปิด'}
+              </button>
             </div>
           </div>
         </div>
