@@ -8,20 +8,23 @@ const SlipVerificationLog = require('../models/SlipVerificationLog');
 const { verifySlipWithSlipOk, parseSlipDate, matchMaskedAccount } = require('../utils/helpers');
 
 const { processingUsers, processingRefs, processingBills } = require('../utils/slipLocks');
+const { getLineConfig, getSlipOkConfig } = require('../utils/integrationConfig');
 
-const LINE_CHANNEL_SECRET = process.env.LINE_CHANNEL_SECRET;
-const LINE_CHANNEL_ACCESS_TOKEN = process.env.LINE_CHANNEL_ACCESS_TOKEN;
 const APP_BASE_URL = process.env.APP_BASE_URL || 'http://localhost:3000';
 
 // ==============================
 // Helper: ส่งข้อความผ่าน LINE Messaging API
 // ==============================
 async function linePush(to, messages) {
+  const { channelAccessToken } = await getLineConfig();
+  if (!channelAccessToken) {
+    throw new Error('ยังไม่ได้ตั้งค่า LINE Channel Access Token');
+  }
   const res = await fetch('https://api.line.me/v2/bot/message/push', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+      'Authorization': `Bearer ${channelAccessToken}`
     },
     body: JSON.stringify({ to, messages })
   });
@@ -34,11 +37,16 @@ async function linePush(to, messages) {
 }
 
 async function lineReply(replyToken, messages) {
+  const { channelAccessToken } = await getLineConfig();
+  if (!channelAccessToken) {
+    console.error('LINE Reply Error: LINE Channel Access Token is not configured');
+    return;
+  }
   const res = await fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+      'Authorization': `Bearer ${channelAccessToken}`
     },
     body: JSON.stringify({ replyToken, messages })
   });
@@ -51,10 +59,10 @@ async function lineReply(replyToken, messages) {
 // ==============================
 // Verify LINE Signature (constant-time)
 // ==============================
-function verifySignature(body, signature) {
-  if (!LINE_CHANNEL_SECRET || !body || !signature) return false;
+function verifySignature(body, signature, channelSecret) {
+  if (!channelSecret || !body || !signature) return false;
   const hash = crypto
-    .createHmac('SHA256', LINE_CHANNEL_SECRET)
+    .createHmac('SHA256', channelSecret)
     .update(body)
     .digest('base64');
   const hashBuf = Buffer.from(hash, 'utf8');
@@ -68,10 +76,11 @@ function verifySignature(body, signature) {
 // @route   POST /api/line/webhook
 // ==============================
 exports.handleWebhook = async (req, res) => {
-  // ตรวจสอบ signature
+  // ตรวจสอบ signature โดยใช้ Channel Secret ปัจจุบัน (DB -> .env)
   const signature = req.headers['x-line-signature'];
   const isDev = process.env.NODE_ENV === 'development';
-  if (!isDev && (!signature || !verifySignature(req.rawBody, signature))) {
+  const { channelSecret } = await getLineConfig();
+  if (!isDev && (!signature || !verifySignature(req.rawBody, signature, channelSecret))) {
     console.warn('Invalid LINE webhook signature');
     return res.status(401).json({ success: false, message: 'Invalid signature' });
   }
@@ -160,9 +169,10 @@ exports.handleWebhook = async (req, res) => {
           }
 
           // Download image from LINE Content API
+          const { channelAccessToken } = await getLineConfig();
           const imageRes = await fetch(`https://api-data.line.me/v2/bot/message/${messageId}/content`, {
             headers: {
-              'Authorization': `Bearer ${LINE_CHANNEL_ACCESS_TOKEN}`
+              'Authorization': `Bearer ${channelAccessToken}`
             }
           });
 
@@ -250,23 +260,24 @@ exports.handleWebhook = async (req, res) => {
               }
             }
 
-            // Verify receiving bank account
-            const expectedReceiverName = process.env.SLIPOK_RECEIVER_NAME;
-            const expectedReceiverAccount = process.env.SLIPOK_RECEIVER_ACCOUNT;
+            // Verify receiving bank account (dynamic from DB -> .env)
+            const slipokCfg = await getSlipOkConfig();
+            const expectedReceiverName = slipokCfg.receiverName;
+            const expectedReceiverAccount = slipokCfg.receiverAccount;
             let receiverValid = true;
             let invalidReason = '';
 
             if (expectedReceiverName) {
-              const names = expectedReceiverName.split(',').map(n => n.trim());
-              const nameMatch = names.some(name => actualReceiverName.includes(name));
+              const names = expectedReceiverName.split(',').map(n => n.trim()).filter(Boolean);
+              const nameMatch = names.length === 0 || names.some(name => actualReceiverName.includes(name));
               if (!nameMatch) {
                 receiverValid = false;
                 invalidReason = `บัญชีผู้รับเงินปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverName})`;
               }
             }
             if (expectedReceiverAccount && actualReceiverAccount) {
-              const accounts = expectedReceiverAccount.split(',').map(a => a.trim());
-              const accountMatch = accounts.some(acc => matchMaskedAccount(actualReceiverAccount, acc));
+              const accounts = expectedReceiverAccount.split(',').map(a => a.trim()).filter(Boolean);
+              const accountMatch = accounts.length === 0 || accounts.some(acc => matchMaskedAccount(actualReceiverAccount, acc));
               if (!accountMatch) {
                 receiverValid = false;
                 invalidReason = `เลขบัญชี/PromptPay ปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverAccount})`;

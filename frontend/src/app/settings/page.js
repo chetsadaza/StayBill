@@ -24,6 +24,7 @@ import {
 } from 'react-icons/md';
 import Toast from '@/components/ui/Toast';
 import ConfirmModal from '@/components/ui/ConfirmModal';
+import IntegrationsTab from '@/components/settings/IntegrationsTab';
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('general'); // 'general' or 'admins'
@@ -267,6 +268,21 @@ export default function SettingsPage() {
           }}
         >
           จัดการบัญชีแอดมิน
+        </button>
+        <button 
+          onClick={() => setActiveTab('integrations')}
+          className={`settings-tab-btn ${activeTab === 'integrations' ? 'settings-tab-btn-active' : ''}`}
+          style={{
+            background: 'none',
+            border: 'none',
+            borderBottom: activeTab === 'integrations' ? '2px solid var(--accent-primary)' : '2px solid transparent',
+            color: activeTab === 'integrations' ? 'var(--text-primary)' : 'var(--text-secondary)',
+            cursor: 'pointer',
+            transition: 'var(--transition-fast)',
+            marginBottom: '-3px'
+          }}
+        >
+          เชื่อมต่อ LINE OA & SlipOK
         </button>
       </div>
 
@@ -582,6 +598,11 @@ export default function SettingsPage() {
             </div>
           </form>
         )
+      )}
+
+      {/* Tab Contents: LINE OA & SlipOK Integrations */}
+      {activeTab === 'integrations' && (
+        <IntegrationsTab showToast={showToast} triggerConfirm={triggerConfirm} />
       )}
 
       {/* Tab Contents: Admin Management */}

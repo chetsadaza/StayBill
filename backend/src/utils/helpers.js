@@ -29,13 +29,14 @@ exports.getThaiMonth = (monthStr) => {
   return `${months[parseInt(month) - 1]} ${parseInt(year) + 543}`;
 };
 
+const { getSlipOkConfig } = require('./integrationConfig');
+
 // Verify bank transfer slip via SlipOK API
 exports.verifySlipWithSlipOk = async (imageBuffer) => {
-  const branchId = process.env.SLIPOK_BRANCH_ID;
-  const apiKey = process.env.SLIPOK_API_KEY;
+  const { branchId, apiKey } = await getSlipOkConfig();
 
   if (!branchId || !apiKey) {
-    throw new Error('ระบบตรวจสอบสลิปไม่ได้ระบุ SLIPOK_API_KEY หรือ SLIPOK_BRANCH_ID');
+    throw new Error('ระบบตรวจสอบสลิปไม่ได้ระบุ SlipOK Branch ID หรือ API Key');
   }
 
   const formData = new FormData();

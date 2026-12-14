@@ -10,6 +10,7 @@ const path = require('path');
 const crypto = require('crypto');
 
 const { processingRefs, processingBills } = require('../utils/slipLocks');
+const { getSlipOkConfig } = require('../utils/integrationConfig');
 
 
 // @desc    Get all bills (filter by month)
@@ -405,23 +406,24 @@ exports.verifySlip = async (req, res, next) => {
         }
       }
 
-      // Verify bank account recipient
-      const expectedReceiverName = process.env.SLIPOK_RECEIVER_NAME;
-      const expectedReceiverAccount = process.env.SLIPOK_RECEIVER_ACCOUNT;
+      // Verify bank account recipient (dynamic from DB -> .env)
+      const slipokCfg = await getSlipOkConfig();
+      const expectedReceiverName = slipokCfg.receiverName;
+      const expectedReceiverAccount = slipokCfg.receiverAccount;
       let receiverValid = true;
       let invalidReason = '';
 
       if (expectedReceiverName) {
-        const names = expectedReceiverName.split(',').map(n => n.trim());
-        const nameMatch = names.some(name => actualReceiverName.includes(name));
+        const names = expectedReceiverName.split(',').map(n => n.trim()).filter(Boolean);
+        const nameMatch = names.length === 0 || names.some(name => actualReceiverName.includes(name));
         if (!nameMatch) {
           receiverValid = false;
           invalidReason = `บัญชีผู้รับเงินปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverName})`;
         }
       }
       if (expectedReceiverAccount && actualReceiverAccount) {
-        const accounts = expectedReceiverAccount.split(',').map(a => a.trim());
-        const accountMatch = accounts.some(acc => matchMaskedAccount(actualReceiverAccount, acc));
+        const accounts = expectedReceiverAccount.split(',').map(a => a.trim()).filter(Boolean);
+        const accountMatch = accounts.length === 0 || accounts.some(acc => matchMaskedAccount(actualReceiverAccount, acc));
         if (!accountMatch) {
           receiverValid = false;
           invalidReason = `เลขบัญชี/PromptPay ปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverAccount})`;

@@ -36,6 +36,35 @@ const settingSchema = new mongoose.Schema({
   bankAccountNumber: {
     type: String,
     default: ''
+  },
+  // LINE OA Integration (secrets stored encrypted & hidden by default)
+  lineChannelSecret: {
+    type: String,
+    default: '',
+    select: false
+  },
+  lineChannelAccessToken: {
+    type: String,
+    default: '',
+    select: false
+  },
+  // SlipOK Integration
+  slipokBranchId: {
+    type: String,
+    default: ''
+  },
+  slipokApiKey: {
+    type: String,
+    default: '',
+    select: false
+  },
+  slipokReceiverName: {
+    type: String,
+    default: ''
+  },
+  slipokReceiverAccount: {
+    type: String,
+    default: ''
   }
 }, {
   timestamps: true

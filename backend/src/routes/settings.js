@@ -1,6 +1,16 @@
 const express = require('express');
 const router = express.Router();
-const { getSettings, updateSettings, uploadQrImage, deleteQrImage } = require('../controllers/settingController');
+const {
+  getSettings,
+  updateSettings,
+  uploadQrImage,
+  deleteQrImage,
+  getIntegrations,
+  updateIntegrations,
+  testLineConnection,
+  testSlipOkConnection,
+  unlinkAllLineTenants
+} = require('../controllers/settingController');
 const { protect } = require('../middleware/auth');
 
 router.use(protect);
@@ -12,5 +22,13 @@ router.route('/')
 router.route('/upload-qr')
   .post(uploadQrImage)
   .delete(deleteQrImage);
+
+router.route('/integrations')
+  .get(getIntegrations)
+  .put(updateIntegrations);
+
+router.post('/integrations/test-line', testLineConnection);
+router.post('/integrations/test-slipok', testSlipOkConnection);
+router.post('/integrations/unlink-all-line', unlinkAllLineTenants);
 
 module.exports = router;
