@@ -43,12 +43,19 @@ exports.updateSettings = async (req, res, next) => {
       'paymentQrImage',
       'bankName',
       'bankAccountName',
-      'bankAccountNumber'
+      'bankAccountNumber',
+      'invoiceNotes'
     ];
     const updates = {};
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
+        if (field === 'invoiceNotes' && Array.isArray(req.body[field])) {
+          updates[field] = req.body[field]
+            .map(item => (typeof item === 'string' ? item.trim() : ''))
+            .filter(Boolean);
+        } else {
+          updates[field] = req.body[field];
+        }
       }
     }
 

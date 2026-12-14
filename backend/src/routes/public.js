@@ -28,7 +28,7 @@ router.get('/bills/:id', async (req, res, next) => {
       Bill.findById(req.params.id)
         .populate('room', 'roomNumber floor type monthlyRent')
         .populate('tenant', 'firstName lastName phone'),
-      Setting.findOne().select('dormitoryName dormitoryLogo address phone paymentQrImage bankName bankAccountName bankAccountNumber')
+      Setting.findOne().select('dormitoryName dormitoryLogo address phone paymentQrImage bankName bankAccountName bankAccountNumber invoiceNotes')
     ]);
 
     if (!bill) {

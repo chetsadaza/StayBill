@@ -3,7 +3,7 @@
 import { useEffect, useState, useRef } from 'react';
 import { api } from '@/lib/api';
 import { formatTHB, formatBillingMonth } from '@/lib/utils';
-import { BILL_STATUS, WATER_TYPES, ELECTRICITY_TYPES } from '@/lib/constants';
+import { BILL_STATUS, WATER_TYPES, ELECTRICITY_TYPES, DEFAULT_INVOICE_NOTES } from '@/lib/constants';
 import { 
   MdAdd, 
   MdReceipt, 
@@ -26,6 +26,7 @@ import { captureInvoiceForExport } from '@/lib/invoiceExport';
 import Toast from '@/components/ui/Toast';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import InvoiceDocument from '@/components/billing/InvoiceDocument';
+import InvoiceNotesEditor from '@/components/billing/InvoiceNotesEditor';
 
 export default function BillingPage() {
   const [bills, setBills] = useState([]);
@@ -49,6 +50,8 @@ export default function BillingPage() {
   // Modal for generating bills
   const [isGenModalOpen, setIsGenModalOpen] = useState(false);
   const [meterForm, setMeterForm] = useState([]); // Array of { roomId, roomNumber, waterPreviousMeter, waterCurrentMeter, electricityPreviousMeter, electricityCurrentMeter, additionalCharges: [] }
+  const [genInvoiceNotes, setGenInvoiceNotes] = useState(DEFAULT_INVOICE_NOTES);
+  const [saveNotesAsDefault, setSaveNotesAsDefault] = useState(false);
   const [settings, setSettings] = useState(null);
   const [expandedRooms, setExpandedRooms] = useState({});
 
@@ -61,6 +64,9 @@ export default function BillingPage() {
 
   // Modal for viewing/printing a single bill
   const [activeBill, setActiveBill] = useState(null);
+  const [isEditingBillNotes, setIsEditingBillNotes] = useState(false);
+  const [editingBillNotes, setEditingBillNotes] = useState([]);
+  const [savingBillNotes, setSavingBillNotes] = useState(false);
   const printRef = useRef(null);
 
 
@@ -160,6 +166,11 @@ export default function BillingPage() {
 
         setRooms(occupiedRooms);
         setMeterForm(initialMeterForm);
+        const defaultNotes = Array.isArray(settings?.invoiceNotes)
+          ? [...settings.invoiceNotes]
+          : [...DEFAULT_INVOICE_NOTES];
+        setGenInvoiceNotes(defaultNotes);
+        setSaveNotesAsDefault(false);
         setIsGenModalOpen(true);
       }
     } catch (err) {
@@ -267,12 +278,27 @@ export default function BillingPage() {
         }))
       }));
 
+      const cleanedInvoiceNotes = genInvoiceNotes
+        .map(n => (typeof n === 'string' ? n.trim() : ''))
+        .filter(Boolean);
+
       const res = await api.generateBills({
         billingMonth: selectedMonth,
-        meterReadings: sanitizedMeterReadings
+        meterReadings: sanitizedMeterReadings,
+        invoiceNotes: cleanedInvoiceNotes
       });
 
       if (res.success) {
+        if (saveNotesAsDefault) {
+          try {
+            const setRes = await api.updateSettings({ invoiceNotes: cleanedInvoiceNotes });
+            if (setRes.success && setRes.data) {
+              setSettings(setRes.data);
+            }
+          } catch (err) {
+            console.error('Failed to save default invoice notes', err);
+          }
+        }
         let msg = `คำนวณบิลห้องพักเรียบร้อยทั้งหมด ${res.count} ห้อง`;
         if (res.errors) {
           msg += `\n\nพบข้อผิดพลาดบางส่วน:\n` + res.errors.join('\n');
@@ -357,6 +383,37 @@ export default function BillingPage() {
       }
     } catch (err) {
       showToast(err.message || 'ไม่สามารถส่งบิลไป LINE ได้ ตรวจสอบว่าผู้เช่าเชื่อมต่อ LINE แล้ว', 'error');
+    }
+  };
+
+  const handleOpenBillPreview = (bill) => {
+    setActiveBill(bill);
+    setIsEditingBillNotes(false);
+    const resolved = Array.isArray(bill.invoiceNotes)
+      ? [...bill.invoiceNotes]
+      : (Array.isArray(settings?.invoiceNotes) ? [...settings.invoiceNotes] : [...DEFAULT_INVOICE_NOTES]);
+    setEditingBillNotes(resolved);
+  };
+
+  const handleSaveBillNotes = async () => {
+    if (!activeBill) return;
+    try {
+      setSavingBillNotes(true);
+      const cleaned = editingBillNotes
+        .map(n => (typeof n === 'string' ? n.trim() : ''))
+        .filter(Boolean);
+      const res = await api.updateBill(activeBill._id, { invoiceNotes: cleaned });
+      if (res.success && res.data) {
+        setActiveBill(res.data);
+        setBills(prev => prev.map(b => (b._id === res.data._id ? res.data : b)));
+        setEditingBillNotes(cleaned);
+        setIsEditingBillNotes(false);
+        showToast('บันทึกหมายเหตุท้ายใบแจ้งหนี้เรียบร้อยแล้ว', 'success');
+      }
+    } catch (err) {
+      showToast(err.message || 'บันทึกหมายเหตุไม่สำเร็จ', 'error');
+    } finally {
+      setSavingBillNotes(false);
     }
   };
 
@@ -500,7 +557,7 @@ export default function BillingPage() {
                         <button 
                           className="btn btn-secondary" 
                           style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                          onClick={() => setActiveBill(bill)}
+                          onClick={() => handleOpenBillPreview(bill)}
                         >
                           <MdPictureAsPdf size={14} /> ดู/พิมพ์ PDF
                         </button>
@@ -593,7 +650,7 @@ export default function BillingPage() {
                 <div className="mobile-card-actions">
                   <button 
                     className="btn btn-secondary" 
-                    onClick={() => setActiveBill(bill)}
+                    onClick={() => handleOpenBillPreview(bill)}
                   >
                     <MdPictureAsPdf size={14} /> พิมพ์ PDF
                   </button>
@@ -981,6 +1038,35 @@ export default function BillingPage() {
                   })
                 )}
 
+                {/* Invoice Footer Notes (editable & addable for this batch) */}
+                {meterForm.length > 0 && (
+                  <div style={{
+                    border: '1px solid var(--border-color)',
+                    borderRadius: '16px',
+                    padding: '16px',
+                    background: 'rgba(255, 255, 255, 0.02)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px'
+                  }}>
+                    <InvoiceNotesEditor
+                      notes={genInvoiceNotes}
+                      onChange={setGenInvoiceNotes}
+                      title="หมายเหตุท้ายใบแจ้งหนี้"
+                      subtitle="(แสดงด้านล่างใบแจ้งหนี้ — แก้ไข/เพิ่มหัวข้อได้)"
+                    />
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontSize: '0.82rem', color: 'var(--text-secondary)', cursor: 'pointer', userSelect: 'none' }}>
+                      <input
+                        type="checkbox"
+                        checked={saveNotesAsDefault}
+                        onChange={(e) => setSaveNotesAsDefault(e.target.checked)}
+                        style={{ width: '16px', height: '16px', accentColor: 'var(--accent-primary)', cursor: 'pointer' }}
+                      />
+                      บันทึกหัวข้อหมายเหตุนี้เป็นค่าเริ่มต้นสำหรับเดือนถัดไปด้วย
+                    </label>
+                  </div>
+                )}
+
               </div>
 
               <div className="modal-footer">
@@ -1005,6 +1091,15 @@ export default function BillingPage() {
                 </p>
               </div>
               <div className="invoice-preview-toolbar">
+                <button
+                  type="button"
+                  className={`btn ${isEditingBillNotes ? 'btn-primary' : 'btn-secondary'} invoice-btn-icon`}
+                  onClick={() => setIsEditingBillNotes(prev => !prev)}
+                >
+                  <MdEdit size={18} aria-hidden />
+                  <span className="invoice-btn-label-short">หมายเหตุ</span>
+                  <span className="invoice-btn-label-full">{isEditingBillNotes ? 'ปิดตัวแก้ไข' : 'แก้ไขหมายเหตุ'}</span>
+                </button>
                 <button type="button" className="btn btn-secondary invoice-btn-icon" onClick={generateImage}>
                   <MdImage size={18} aria-hidden />
                   <span className="invoice-btn-label-short">PNG</span>
@@ -1015,7 +1110,15 @@ export default function BillingPage() {
                   <span className="invoice-btn-label-short">PDF</span>
                   <span className="invoice-btn-label-full">ดาวน์โหลด PDF</span>
                 </button>
-                <button type="button" className="modal-close-btn" onClick={() => setActiveBill(null)} aria-label="ปิด">
+                <button
+                  type="button"
+                  className="modal-close-btn"
+                  onClick={() => {
+                    setActiveBill(null);
+                    setIsEditingBillNotes(false);
+                  }}
+                  aria-label="ปิด"
+                >
                   <MdClose size={22} />
                 </button>
               </div>
@@ -1023,8 +1126,48 @@ export default function BillingPage() {
 
             <div className="modal-form">
               <div className="modal-body invoice-preview-body">
+                {isEditingBillNotes && (
+                  <div style={{
+                    width: '100%',
+                    maxWidth: '794px',
+                    margin: '0 auto 16px',
+                    padding: '16px',
+                    borderRadius: '14px',
+                    background: 'var(--bg-secondary)',
+                    border: '1px solid var(--border-color)',
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '12px'
+                  }}>
+                    <InvoiceNotesEditor
+                      notes={editingBillNotes}
+                      onChange={setEditingBillNotes}
+                      title="แก้ไขหมายเหตุท้ายใบแจ้งหนี้ (บิลนี้)"
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+                      <button
+                        type="button"
+                        className="btn btn-secondary"
+                        style={{ padding: '8px 14px', fontSize: '0.85rem' }}
+                        onClick={() => setIsEditingBillNotes(false)}
+                      >
+                        ยกเลิก
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        disabled={savingBillNotes}
+                        style={{ padding: '8px 16px', fontSize: '0.85rem' }}
+                        onClick={handleSaveBillNotes}
+                      >
+                        {savingBillNotes ? 'กำลังบันทึก...' : 'บันทึกหมายเหตุ'}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <InvoiceDocument
-                  bill={activeBill}
+                  bill={isEditingBillNotes ? { ...activeBill, invoiceNotes: editingBillNotes } : activeBill}
                   settings={settings}
                   printRef={printRef}
                   className="invoice-paper--in-modal"

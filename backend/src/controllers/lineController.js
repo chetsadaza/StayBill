@@ -494,6 +494,11 @@ exports.sendBillNotification = async (req, res, next) => {
     const totalAmount = bill.totalAmount.toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
     const billDetailUrl = `${APP_BASE_URL}/share/bill/${bill._id}`;
 
+    const activeNotes = Array.isArray(bill.invoiceNotes)
+      ? bill.invoiceNotes
+      : (Array.isArray(settings?.invoiceNotes) ? settings.invoiceNotes : []);
+    const footerNoteText = activeNotes[0] || 'กรุณาชำระเงินภายในวันที่ 5 ของเดือน';
+
     // Bubble 1: ใบแจ้งหนี้
     const billBubble = {
       type: 'bubble',
@@ -623,11 +628,12 @@ exports.sendBillNotification = async (req, res, next) => {
           },
           {
             type: 'text',
-            text: 'กรุณาชำระเงินภายในวันที่ 5 ของเดือน',
+            text: footerNoteText,
             color: '#aaaaaa',
             size: 'xxs',
             align: 'center',
-            margin: 'md'
+            margin: 'md',
+            wrap: true
           }
         ]
       }

@@ -62,6 +62,10 @@ const billSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  invoiceNotes: {
+    type: [String],
+    default: null
+  },
 
   totalAmount: {
     type: Number,

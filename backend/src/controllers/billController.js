@@ -55,8 +55,14 @@ exports.getBill = async (req, res, next) => {
 // @route   POST /api/bills/generate
 exports.generateBills = async (req, res, next) => {
   try {
-    const { billingMonth, meterReadings = [] } = req.body;
+    const { billingMonth, meterReadings = [], invoiceNotes: batchInvoiceNotes } = req.body;
     const month = billingMonth || getCurrentMonth();
+    const sanitizeNotes = (notes) => (
+      Array.isArray(notes)
+        ? notes.map(n => (typeof n === 'string' ? n.trim() : '')).filter(Boolean)
+        : null
+    );
+    const cleanedBatchNotes = sanitizeNotes(batchInvoiceNotes);
 
     // Get occupied rooms (filter by provided meterReadings if available)
     const filter = { status: 'occupied' };
@@ -109,6 +115,9 @@ exports.generateBills = async (req, res, next) => {
         const additionalCharges = meterData.additionalCharges || [];
         const discount = meterData.discount || 0;
         const remarks = meterData.remarks || '';
+        const billInvoiceNotes = meterData.invoiceNotes !== undefined
+          ? sanitizeNotes(meterData.invoiceNotes)
+          : cleanedBatchNotes;
 
         // Calculate total
         const totalAmount = calculateTotal(
@@ -142,6 +151,7 @@ exports.generateBills = async (req, res, next) => {
           additionalCharges,
           discount,
           remarks,
+          ...(billInvoiceNotes !== null ? { invoiceNotes: billInvoiceNotes } : {}),
           totalAmount,
           status: 'pending'
         });
@@ -189,12 +199,19 @@ exports.updateBill = async (req, res, next) => {
       'additionalCharges',
       'discount',
       'remarks',
+      'invoiceNotes',
       'status'
     ];
     const updates = {};
     for (const field of allowedFields) {
       if (req.body[field] !== undefined) {
-        updates[field] = req.body[field];
+        if (field === 'invoiceNotes' && Array.isArray(req.body[field])) {
+          updates[field] = req.body[field]
+            .map(n => (typeof n === 'string' ? n.trim() : ''))
+            .filter(Boolean);
+        } else {
+          updates[field] = req.body[field];
+        }
       }
     }
 

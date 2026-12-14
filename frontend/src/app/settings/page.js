@@ -25,6 +25,8 @@ import {
 import Toast from '@/components/ui/Toast';
 import ConfirmModal from '@/components/ui/ConfirmModal';
 import IntegrationsTab from '@/components/settings/IntegrationsTab';
+import InvoiceNotesEditor from '@/components/billing/InvoiceNotesEditor';
+import { DEFAULT_INVOICE_NOTES } from '@/lib/constants';
 
 export default function SettingsPage() {
   const [activeTab, setActiveTab] = useState('general'); // 'general' or 'admins'
@@ -40,7 +42,8 @@ export default function SettingsPage() {
     bankName: '',
     bankAccountName: '',
     bankAccountNumber: '',
-    paymentQrImage: ''
+    paymentQrImage: '',
+    invoiceNotes: DEFAULT_INVOICE_NOTES
   });
   const [logoPreview, setLogoPreview] = useState(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
@@ -81,7 +84,10 @@ export default function SettingsPage() {
       setLoading(true);
       const res = await api.getSettings();
       if (res.success && res.data) {
-        setSettings(res.data);
+        setSettings({
+          ...res.data,
+          invoiceNotes: Array.isArray(res.data.invoiceNotes) ? res.data.invoiceNotes : DEFAULT_INVOICE_NOTES
+        });
       }
     } catch (err) {
       console.error('Failed to load settings', err);
@@ -730,6 +736,18 @@ export default function SettingsPage() {
                       </div>
                     </div>
                   </div>
+                </div>
+
+                <hr style={{ border: 'none', borderTop: '1px solid var(--border-color)', margin: '0' }} />
+
+                {/* Default Invoice Footer Notes */}
+                <div>
+                  <InvoiceNotesEditor
+                    notes={settings.invoiceNotes}
+                    onChange={(nextNotes) => setSettings(prev => ({ ...prev, invoiceNotes: nextNotes }))}
+                    title="หมายเหตุท้ายใบแจ้งหนี้"
+                    subtitle="(ค่าเริ่มต้นสำหรับใบแจ้งหนี้ทุกใบ — แก้ไข/เพิ่มหัวข้อได้)"
+                  />
                 </div>
 
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '12px' }}>

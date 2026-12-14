@@ -41,6 +41,13 @@ const settingSchema = new mongoose.Schema({
     type: String,
     default: ''
   },
+  invoiceNotes: {
+    type: [String],
+    default: [
+      'กรุณาชำระเงินภายในวันที่ 5 ของเดือน เพื่อหลีกเลี่ยงค่าปรับล่าช้า',
+      'สามารถชำระผ่านการโอนบัญชีธนาคารแล้วส่งหลักฐานให้กับผู้ดูแลระบบ'
+    ]
+  },
   // LINE OA Integration (secrets stored encrypted & hidden by default)
   lineChannelSecret: {
     type: String,

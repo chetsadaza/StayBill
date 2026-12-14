@@ -1,5 +1,5 @@
 import { formatTHB, formatBillingMonth } from '@/lib/utils';
-import { ROOM_TYPES } from '@/lib/constants';
+import { ROOM_TYPES, DEFAULT_INVOICE_NOTES } from '@/lib/constants';
 import InvoiceChargesTable from '@/components/billing/InvoiceChargesTable';
 
 export default function InvoiceDocument({ bill, settings, printRef, className = '' }) {
@@ -8,6 +8,10 @@ export default function InvoiceDocument({ bill, settings, printRef, className = 
   const additionalTotal = (bill.additionalCharges || []).reduce((sum, c) => sum + (c.amount || 0), 0);
   const subtotal =
     bill.monthlyRent + (bill.waterTotal || 0) + (bill.electricityTotal || 0) + additionalTotal;
+  const resolvedNotes = Array.isArray(bill.invoiceNotes)
+    ? bill.invoiceNotes
+    : (Array.isArray(settings?.invoiceNotes) ? settings.invoiceNotes : DEFAULT_INVOICE_NOTES);
+  const visibleNotes = resolvedNotes.filter((n) => typeof n === 'string' && n.trim() !== '');
 
   return (
     <div ref={printRef} className={`invoice-paper ${className}`.trim()}>
@@ -80,12 +84,15 @@ export default function InvoiceDocument({ bill, settings, printRef, className = 
 
       <div className="invoice-footer-grid">
         <div className="invoice-notes">
-          <p className="invoice-notes-title">หมายเหตุ</p>
+          {(visibleNotes.length > 0 || (bill.remarks && (!bill.discount || bill.discount <= 0))) && (
+            <p className="invoice-notes-title">หมายเหตุ</p>
+          )}
           {bill.remarks && (!bill.discount || bill.discount <= 0) && (
             <p className="invoice-notes-remark">* {bill.remarks}</p>
           )}
-          <p>1. กรุณาชำระเงินภายในวันที่ 5 ของเดือน เพื่อหลีกเลี่ยงค่าปรับล่าช้า</p>
-          <p>2. สามารถชำระผ่านการโอนบัญชีธนาคารแล้วส่งหลักฐานให้กับผู้ดูแลระบบ</p>
+          {visibleNotes.map((note, idx) => (
+            <p key={idx}>{idx + 1}. {note}</p>
+          ))}
         </div>
         <div className="invoice-signature">
           <div className="invoice-signature-line" />
