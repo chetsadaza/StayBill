@@ -10,7 +10,7 @@ import {
 } from 'react-icons/md';
 import styles from './Layout.module.css';
 
-export default function Sidebar({ dormitoryName = 'StayBill', isOpen, setIsOpen }) {
+export default function Sidebar({ dormitoryName = 'StayBill', dormitoryLogo = '', isOpen, setIsOpen }) {
   const pathname = usePathname();
 
   const menuItems = [
@@ -24,7 +24,14 @@ export default function Sidebar({ dormitoryName = 'StayBill', isOpen, setIsOpen 
   return (
     <aside className={`${styles.sidebar} ${isOpen ? styles.sidebarOpen : ''}`}>
       <div className={styles.logoArea}>
-        <div className={styles.logoIcon}>SB</div>
+        <div className={`${styles.logoIcon} ${dormitoryLogo ? styles.logoIconCustom : ''}`}>
+          {dormitoryLogo ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={dormitoryLogo} alt={dormitoryName} className={styles.logoImage} />
+          ) : (
+            'SB'
+          )}
+        </div>
         <span className={`${styles.logoText} text-gradient`}>{dormitoryName}</span>
       </div>
 

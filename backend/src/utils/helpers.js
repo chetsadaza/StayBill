@@ -98,17 +98,26 @@ exports.parseSlipDate = (slipData) => {
   return null;
 };
 
+// Normalize Thai phone PromptPay prefix (+66 / 66XXXXXXXXX -> 0XXXXXXXXX)
+function normalizePromptPayPrefix(str) {
+  const cleaned = str.replace(/[-\s.+]/g, '');
+  if (/^66[0-9xX*_•●]{9}$/.test(cleaned)) {
+    return `0${cleaned.slice(2)}`;
+  }
+  return cleaned;
+}
+
 // Check if an actual (possibly masked) account number matches the expected account number
 // Supports 3 matching modes:
 // 1. Exact match (case-insensitive)
 // 2. Positional wildcard matching for equal-length strings (x, X, *, _, •, ●)
-// 3. Substring/partial matching for short ENV values (e.g. "3177")
+// 3. Substring/partial matching for short ENV/setting values (e.g. "3177")
 exports.matchMaskedAccount = (actual, expected) => {
   if (!actual || !expected) return false;
 
-  // Remove only formatting chars (dashes, spaces, dots) but KEEP mask chars
-  const cleanActual = actual.replace(/[-\s.]/g, '');
-  const cleanExpected = expected.replace(/[-\s.]/g, '');
+  // Remove formatting chars (dashes, spaces, dots, plus) and normalize +66 PromptPay prefix
+  const cleanActual = normalizePromptPayPrefix(actual);
+  const cleanExpected = normalizePromptPayPrefix(expected);
 
   // Mode 1: Exact match (case-insensitive)
   if (cleanActual.toLowerCase() === cleanExpected.toLowerCase()) return true;
@@ -151,6 +160,52 @@ exports.matchMaskedAccount = (actual, expected) => {
   }
 
   return false;
+};
+
+/**
+ * Standard SlipOK receiver verification — verifies ONLY by receiver bank account / PromptPay proxy
+ * (ignores displayName to avoid Thai/English/abbreviation mismatches across Thai banks).
+ */
+exports.verifySlipReceiver = (slipData, expectedAccountsStr) => {
+  const actualAccounts = [
+    slipData?.receiver?.account?.value,
+    slipData?.receiver?.proxy?.value
+  ]
+    .map(v => (typeof v === 'string' ? v.trim() : ''))
+    .filter(Boolean);
+
+  const primaryActualAccount = actualAccounts[0] || '';
+  const expectedAccounts = (expectedAccountsStr || '')
+    .split(',')
+    .map(a => a.trim())
+    .filter(Boolean);
+
+  // If no expected accounts configured, skip receiver check
+  if (expectedAccounts.length === 0) {
+    return { valid: true, actualAccount: primaryActualAccount, reason: '' };
+  }
+
+  if (actualAccounts.length === 0) {
+    return {
+      valid: false,
+      actualAccount: '',
+      reason: 'ไม่พบข้อมูลเลขบัญชี/PromptPay ผู้รับเงินบนสลิป'
+    };
+  }
+
+  const matched = actualAccounts.some(actual =>
+    expectedAccounts.some(expected => exports.matchMaskedAccount(actual, expected))
+  );
+
+  if (!matched) {
+    return {
+      valid: false,
+      actualAccount: primaryActualAccount,
+      reason: `เลขบัญชี/PromptPay ปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${primaryActualAccount})`
+    };
+  }
+
+  return { valid: true, actualAccount: primaryActualAccount, reason: '' };
 };
 
 

@@ -10,6 +10,7 @@ import './globals.css';
 
 export default function RootLayout({ children }) {
   const [dormitoryName, setDormitoryName] = useState('StayBill');
+  const [dormitoryLogo, setDormitoryLogo] = useState('');
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [theme, setTheme] = useState('dark');
   const [user, setUser] = useState(null);
@@ -83,7 +84,43 @@ export default function RootLayout({ children }) {
     checkAuth();
   }, [pathname, user, isPublicPage, router]);
 
-  // Fetch dormitory name for sidebar/header
+  // Load public branding on mount (works on login, share, and dashboard pages)
+  useEffect(() => {
+    const fetchBranding = async () => {
+      try {
+        const res = await api.getPublicBranding();
+        if (res.success && res.data) {
+          if (res.data.dormitoryName) setDormitoryName(res.data.dormitoryName);
+          setDormitoryLogo(res.data.dormitoryLogo || '');
+        }
+      } catch (err) {
+        console.error('Failed to load public branding in root layout', err);
+      }
+    };
+    fetchBranding();
+
+    window.addEventListener('settingsUpdated', fetchBranding);
+    return () => {
+      window.removeEventListener('settingsUpdated', fetchBranding);
+    };
+  }, []);
+
+  // Dynamically sync browser tab favicon with custom dormitory logo (or StayBill default icon)
+  useEffect(() => {
+    const iconHref = dormitoryLogo || '/icon.svg';
+    const rels = ['icon', 'shortcut icon', 'apple-touch-icon'];
+    rels.forEach((rel) => {
+      let link = document.querySelector(`link[rel="${rel}"]`);
+      if (!link) {
+        link = document.createElement('link');
+        link.rel = rel;
+        document.head.appendChild(link);
+      }
+      link.href = iconHref;
+    });
+  }, [dormitoryLogo]);
+
+  // Fetch dormitory name & logo after login as well
   useEffect(() => {
     if (!user) return; // Only fetch after login
     const fetchSettings = async () => {
@@ -91,17 +128,13 @@ export default function RootLayout({ children }) {
         const res = await api.getSettings();
         if (res.success && res.data) {
           setDormitoryName(res.data.dormitoryName);
+          setDormitoryLogo(res.data.dormitoryLogo || '');
         }
       } catch (err) {
         console.error('Failed to load dormitory settings in root layout', err);
       }
     };
     fetchSettings();
-
-    window.addEventListener('settingsUpdated', fetchSettings);
-    return () => {
-      window.removeEventListener('settingsUpdated', fetchSettings);
-    };
   }, [user]);
 
   // Logout handler
@@ -119,7 +152,7 @@ export default function RootLayout({ children }) {
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <title>StayBill — ใบแจ้งหนี้ค่าเช่า</title>
           <meta name="description" content="ดูรายละเอียดใบแจ้งหนี้ค่าเช่าหอพักของคุณ" />
-          <link rel="icon" href="/favicon.ico" />
+          <link rel="icon" href={dormitoryLogo || '/icon.svg'} />
         </head>
         <body style={{ background: 'var(--bg-primary)', margin: 0, padding: 0 }}>
           <main style={{ minHeight: '100vh' }}>
@@ -138,7 +171,7 @@ export default function RootLayout({ children }) {
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <title>StayBill — เข้าสู่ระบบ</title>
           <meta name="description" content="เข้าสู่ระบบจัดการหอพักอัจฉริยะ StayBill" />
-          <link rel="icon" href="/favicon.ico" />
+          <link rel="icon" href={dormitoryLogo || '/icon.svg'} />
         </head>
         <body style={{ background: 'var(--bg-primary)', margin: 0, padding: 0 }}>
           {children}
@@ -155,7 +188,7 @@ export default function RootLayout({ children }) {
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <title>StayBill — ระบบจัดการหอพักอัจฉริยะ</title>
           <meta name="description" content="ระบบจัดการหอพักอัจฉริยะ จัดการผู้เช่า ห้องพัก คำนวณบิลรายเดือน และสถิติครบวงจร" />
-          <link rel="icon" href="/favicon.ico" />
+          <link rel="icon" href={dormitoryLogo || '/icon.svg'} />
         </head>
         <body>
           <div style={{ 
@@ -182,7 +215,7 @@ export default function RootLayout({ children }) {
         <head>
           <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
           <title>StayBill — ระบบจัดการหอพักอัจฉริยะ</title>
-          <link rel="icon" href="/favicon.ico" />
+          <link rel="icon" href={dormitoryLogo || '/icon.svg'} />
         </head>
         <body>
           <div style={{ 
@@ -208,11 +241,11 @@ export default function RootLayout({ children }) {
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
         <title>StayBill — ระบบจัดการหอพักอัจฉริยะ</title>
         <meta name="description" content="ระบบจัดการหอพักอัจฉริยะ จัดการผู้เช่า ห้องพัก คำนวณบิลรายเดือน และสถิติครบวงจร" />
-        <link rel="icon" href="/favicon.ico" />
+        <link rel="icon" href={dormitoryLogo || '/icon.svg'} />
       </head>
       <body>
         <div className="app-container">
-          <Sidebar dormitoryName={dormitoryName} isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
+          <Sidebar dormitoryName={dormitoryName} dormitoryLogo={dormitoryLogo} isOpen={sidebarOpen} setIsOpen={setSidebarOpen} />
           
           {sidebarOpen && (
             <div 

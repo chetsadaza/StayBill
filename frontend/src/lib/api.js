@@ -95,10 +95,13 @@ export const api = {
   getRevenue: (year) => request(`/reports/revenue?year=${year || new Date().getFullYear()}`),
 
   // Settings
+  getPublicBranding: () => request('/public/branding'),
   getSettings: () => request('/settings'),
   updateSettings: (data) => request('/settings', { method: 'PUT', body: data }),
   uploadPaymentQr: (imageBase64) => request('/settings/upload-qr', { method: 'POST', body: { imageBase64 } }),
   deletePaymentQr: () => request('/settings/upload-qr', { method: 'DELETE' }),
+  uploadDormitoryLogo: (imageBase64) => request('/settings/upload-logo', { method: 'POST', body: { imageBase64 } }),
+  deleteDormitoryLogo: () => request('/settings/upload-logo', { method: 'DELETE' }),
   getIntegrations: () => request('/settings/integrations'),
   updateIntegrations: (data) => request('/settings/integrations', { method: 'PUT', body: data }),
   testLineConnection: (data) => request('/settings/integrations/test-line', { method: 'POST', body: data || {} }),

@@ -53,7 +53,6 @@ export default function IntegrationsTab({ showToast, triggerConfirm }) {
     lineChannelAccessToken: '',
     slipokBranchId: '',
     slipokApiKey: '',
-    slipokReceiverName: '',
     slipokReceiverAccount: ''
   });
 
@@ -82,7 +81,6 @@ export default function IntegrationsTab({ showToast, triggerConfirm }) {
           setForm(prev => ({
             ...prev,
             slipokBranchId: res.data.slipok?.branchId || '',
-            slipokReceiverName: res.data.slipok?.receiverName || '',
             slipokReceiverAccount: res.data.slipok?.receiverAccount || ''
           }));
         }
@@ -125,7 +123,6 @@ export default function IntegrationsTab({ showToast, triggerConfirm }) {
       setSaving(true);
       const payload = {
         slipokBranchId: form.slipokBranchId,
-        slipokReceiverName: form.slipokReceiverName,
         slipokReceiverAccount: form.slipokReceiverAccount
       };
 
@@ -148,7 +145,6 @@ export default function IntegrationsTab({ showToast, triggerConfirm }) {
           lineChannelAccessToken: '',
           slipokApiKey: '',
           slipokBranchId: res.data.slipok?.branchId || '',
-          slipokReceiverName: res.data.slipok?.receiverName || '',
           slipokReceiverAccount: res.data.slipok?.receiverAccount || ''
         }));
         setLineBotInfo(null);
@@ -479,36 +475,22 @@ export default function IntegrationsTab({ showToast, triggerConfirm }) {
                 </div>
               </div>
 
-              <div className="form-grid-2">
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
-                    ชื่อผู้รับเงินที่ยอมรับ (คั่นด้วยลูกน้ำ)
-                    <SourceBadge source={info?.slipok?.receiverNameSource} />
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    name="slipokReceiverName"
-                    value={form.slipokReceiverName}
-                    onChange={handleChange}
-                    placeholder="เช่น เจษฎา มาตเรียง, เจษฎา ม"
-                  />
-                </div>
-
-                <div className="form-group" style={{ marginBottom: 0 }}>
-                  <label className="form-label" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
-                    เลขบัญชี / PromptPay ผู้รับเงิน (คั่นด้วยลูกน้ำ)
-                    <SourceBadge source={info?.slipok?.receiverAccountSource} />
-                  </label>
-                  <input
-                    type="text"
-                    className="form-input"
-                    name="slipokReceiverAccount"
-                    value={form.slipokReceiverAccount}
-                    onChange={handleChange}
-                    placeholder="เช่น 0816677888, 1891231772"
-                  />
-                </div>
+              <div className="form-group" style={{ marginBottom: 0 }}>
+                <label className="form-label" style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap' }}>
+                  เลขบัญชีธนาคาร / เบอร์ PromptPay ปลายทางของหอพัก (คั่นด้วยลูกน้ำได้หลายบัญชี)
+                  <SourceBadge source={info?.slipok?.receiverAccountSource} />
+                </label>
+                <input
+                  type="text"
+                  className="form-input"
+                  name="slipokReceiverAccount"
+                  value={form.slipokReceiverAccount}
+                  onChange={handleChange}
+                  placeholder="เช่น 081-234-5678, 123-4-56789-0"
+                />
+                <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: '6px', marginBottom: 0 }}>
+                  ระบบตรวจสอบสลิปมาตรฐานด้วยเลขบัญชี / PromptPay ปลายทางเท่านั้น (ไม่ตรวจชื่อผู้รับ) เพื่อรองรับสลิปทุกธนาคารทั้งภาษาไทยและภาษาอังกฤษ หากเว้นว่างจะใช้เลขบัญชีจากหน้า &quot;ตั้งค่าทั่วไป&quot; อัตโนมัติ
+                </p>
               </div>
 
               {slipOkStatus && (

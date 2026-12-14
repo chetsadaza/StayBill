@@ -50,24 +50,30 @@ exports.getSlipOkConfig = async () => {
   const doc = await loadSettingDoc();
   const dbBranchId = (doc?.slipokBranchId || '').trim();
   const dbApiKey = decryptSecret(doc?.slipokApiKey || '');
-  const dbReceiverName = (doc?.slipokReceiverName || '').trim();
   const dbReceiverAccount = (doc?.slipokReceiverAccount || '').trim();
+  const generalBankAccount = (doc?.bankAccountNumber || '').trim();
 
   const envBranchId = (process.env.SLIPOK_BRANCH_ID || '').trim();
   const envApiKey = (process.env.SLIPOK_API_KEY || '').trim();
-  const envReceiverName = (process.env.SLIPOK_RECEIVER_NAME || '').trim();
   const envReceiverAccount = (process.env.SLIPOK_RECEIVER_ACCOUNT || '').trim();
+
+  const receiverAccount = dbReceiverAccount || envReceiverAccount || generalBankAccount;
+  const receiverAccountSource = dbReceiverAccount
+    ? 'db'
+    : envReceiverAccount
+      ? 'env'
+      : generalBankAccount
+        ? 'db'
+        : 'none';
 
   return {
     branchId: dbBranchId || envBranchId,
     apiKey: dbApiKey || envApiKey,
-    receiverName: dbReceiverName || envReceiverName,
-    receiverAccount: dbReceiverAccount || envReceiverAccount,
+    receiverAccount,
     sources: {
       branchId: dbBranchId ? 'db' : envBranchId ? 'env' : 'none',
       apiKey: dbApiKey ? 'db' : envApiKey ? 'env' : 'none',
-      receiverName: dbReceiverName ? 'db' : envReceiverName ? 'env' : 'none',
-      receiverAccount: dbReceiverAccount ? 'db' : envReceiverAccount ? 'env' : 'none'
+      receiverAccount: receiverAccountSource
     }
   };
 };

@@ -13,9 +13,10 @@ export default function LoginPage() {
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState({ show: false, message: '', type: 'error' });
   const [theme, setTheme] = useState('dark');
+  const [branding, setBranding] = useState({ dormitoryName: 'StayBill', dormitoryLogo: '' });
   const router = useRouter();
 
-  // Load theme on mount
+  // Load theme & public branding on mount
   useEffect(() => {
     const savedTheme = localStorage.getItem('staybill-theme') || 'dark';
     setTheme(savedTheme);
@@ -25,7 +26,19 @@ export default function LoginPage() {
     const token = localStorage.getItem('staybill-token');
     if (token) {
       router.replace('/');
+      return;
     }
+
+    api.getPublicBranding()
+      .then((res) => {
+        if (res.success && res.data) {
+          setBranding({
+            dormitoryName: res.data.dormitoryName || 'StayBill',
+            dormitoryLogo: res.data.dormitoryLogo || ''
+          });
+        }
+      })
+      .catch(() => {});
   }, []);
 
   const toggleTheme = () => {
@@ -91,18 +104,28 @@ export default function LoginPage() {
         <div style={{ textAlign: 'center', marginBottom: 'clamp(24px, 5vw, 36px)' }}>
           <div className="login-logo" style={{
             borderRadius: '18px',
-            background: 'var(--accent-gradient)',
+            background: branding.dormitoryLogo ? 'transparent' : 'var(--accent-gradient)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
             margin: '0 auto 20px',
-            boxShadow: 'var(--accent-glow)',
+            boxShadow: branding.dormitoryLogo ? 'none' : 'var(--accent-glow)',
             fontWeight: 800,
             color: 'white',
             fontFamily: 'var(--font-heading)',
-            letterSpacing: '-1px'
+            letterSpacing: '-1px',
+            overflow: 'hidden'
           }}>
-            SB
+            {branding.dormitoryLogo ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={branding.dormitoryLogo}
+                alt={branding.dormitoryName}
+                style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+              />
+            ) : (
+              'SB'
+            )}
           </div>
           <h1 className="login-title" style={{
             fontWeight: 700,
@@ -111,7 +134,7 @@ export default function LoginPage() {
             marginBottom: '8px',
             letterSpacing: '-0.5px'
           }}>
-            StayBill
+            {branding.dormitoryName || 'StayBill'}
           </h1>
           <p style={{
             fontSize: '0.9rem',

@@ -50,6 +50,19 @@
   font-size: clamp(0.95rem, 2.5vw, 1.1rem);
   box-shadow: var(--accent-glow);
   flex-shrink: 0;
+  overflow: hidden;
+}
+
+.logoIconCustom {
+  background: transparent;
+  box-shadow: none;
+}
+
+.logoImage {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
 }
 
 .logoText {

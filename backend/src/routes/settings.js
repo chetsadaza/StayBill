@@ -5,6 +5,8 @@ const {
   updateSettings,
   uploadQrImage,
   deleteQrImage,
+  uploadLogo,
+  deleteLogo,
   getIntegrations,
   updateIntegrations,
   testLineConnection,
@@ -22,6 +24,10 @@ router.route('/')
 router.route('/upload-qr')
   .post(uploadQrImage)
   .delete(deleteQrImage);
+
+router.route('/upload-logo')
+  .post(uploadLogo)
+  .delete(deleteLogo);
 
 router.route('/integrations')
   .get(getIntegrations)

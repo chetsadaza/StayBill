@@ -12,10 +12,20 @@ export default function InvoiceDocument({ bill, settings, printRef, className = 
   return (
     <div ref={printRef} className={`invoice-paper ${className}`.trim()}>
       <div className="invoice-header">
-        <div className="invoice-header-brand">
-          <h2>{settings?.dormitoryName || 'หอพัก StayBill'}</h2>
-          <p>{settings?.address || 'ข้อมูลที่อยู่หอพัก'}</p>
-          <p className="invoice-header-phone">โทร: {settings?.phone || '-'}</p>
+        <div className="invoice-header-brand" style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+          {settings?.dormitoryLogo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={settings.dormitoryLogo}
+              alt={settings?.dormitoryName || 'StayBill'}
+              style={{ width: '48px', height: '48px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0 }}
+            />
+          )}
+          <div>
+            <h2>{settings?.dormitoryName || 'หอพัก StayBill'}</h2>
+            <p>{settings?.address || 'ข้อมูลที่อยู่หอพัก'}</p>
+            <p className="invoice-header-phone">โทร: {settings?.phone || '-'}</p>
+          </div>
         </div>
         <div className="invoice-header-title-block">
           <h1>ใบแจ้งหนี้ค่าเช่า</h1>

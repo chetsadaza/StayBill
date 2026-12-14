@@ -32,6 +32,7 @@ export default function SettingsPage() {
   // General Settings States
   const [settings, setSettings] = useState({
     dormitoryName: '',
+    dormitoryLogo: '',
     address: '',
     phone: '',
     defaultWaterRate: 18,
@@ -41,6 +42,8 @@ export default function SettingsPage() {
     bankAccountNumber: '',
     paymentQrImage: ''
   });
+  const [logoPreview, setLogoPreview] = useState(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
   const [qrPreview, setQrPreview] = useState(null);
   const [uploadingQr, setUploadingQr] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -113,6 +116,84 @@ export default function SettingsPage() {
       fetchAdmins();
     }
   }, [activeTab]);
+
+  // Resize image client-side to max 256x256 PNG so logo stays crisp & lightweight in MongoDB
+  const resizeLogoImage = (file) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxSize = 256;
+        let { width, height } = img;
+        if (width > maxSize || height > maxSize) {
+          if (width >= height) {
+            height = Math.round((height * maxSize) / width);
+            width = maxSize;
+          } else {
+            width = Math.round((width * maxSize) / height);
+            height = maxSize;
+          }
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, width, height);
+        resolve(canvas.toDataURL('image/png'));
+      };
+      img.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
+      img.src = ev.target.result;
+    };
+    reader.onerror = () => reject(new Error('ไม่สามารถอ่านไฟล์รูปภาพนี้ได้'));
+    reader.readAsDataURL(file);
+  });
+
+  const handleLogoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (file.size > 5 * 1024 * 1024) {
+      showToast('ขนาดไฟล์โลโก้ต้องไม่เกิน 5 MB', 'warning');
+      e.target.value = '';
+      return;
+    }
+
+    try {
+      setUploadingLogo(true);
+      const resizedBase64 = await resizeLogoImage(file);
+      setLogoPreview(resizedBase64);
+      const res = await api.uploadDormitoryLogo(resizedBase64);
+      if (res.success && res.data) {
+        setSettings(prev => ({ ...prev, dormitoryLogo: res.data.dormitoryLogo }));
+        setLogoPreview(null);
+        window.dispatchEvent(new Event('settingsUpdated'));
+        showToast('เปลี่ยนโลโก้หอพักสำเร็จ', 'success');
+      }
+    } catch (err) {
+      showToast(err.message || 'อัปโหลดโลโก้ไม่สำเร็จ', 'error');
+      setLogoPreview(null);
+    } finally {
+      setUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleDeleteLogo = async () => {
+    try {
+      setUploadingLogo(true);
+      const res = await api.deleteDormitoryLogo();
+      if (res.success) {
+        setSettings(prev => ({ ...prev, dormitoryLogo: '' }));
+        setLogoPreview(null);
+        window.dispatchEvent(new Event('settingsUpdated'));
+        showToast('กลับไปใช้โลโก้เริ่มต้น (SB) เรียบร้อยแล้ว', 'success');
+      }
+    } catch (err) {
+      showToast(err.message || 'ลบโลโก้ไม่สำเร็จ', 'error');
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   // General Settings Handlers
   const handleInputChange = (e) => {
@@ -303,6 +384,75 @@ export default function SettingsPage() {
                   </h3>
                   
                   <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                    {/* Dormitory Logo Uploader */}
+                    <div className="form-group" style={{ marginBottom: 0 }}>
+                      <label className="form-label">โลโก้หอพัก <span style={{ fontSize: '0.78rem', fontWeight: 400, color: 'var(--text-muted)' }}>(แสดงที่เมนูซ้าย, ไอคอนแท็บเบราว์เซอร์, หน้าเข้าสู่ระบบ และหัวใบแจ้งหนี้)</span></label>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
+                        <div style={{
+                          width: '64px',
+                          height: '64px',
+                          borderRadius: '14px',
+                          background: (logoPreview || settings.dormitoryLogo) ? 'var(--bg-secondary)' : 'var(--accent-gradient)',
+                          border: '1px solid var(--border-color)',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          overflow: 'hidden',
+                          flexShrink: 0,
+                          color: '#ffffff',
+                          fontWeight: 800,
+                          fontSize: '1.35rem',
+                          fontFamily: 'var(--font-heading)',
+                          boxShadow: (logoPreview || settings.dormitoryLogo) ? 'none' : 'var(--accent-glow)'
+                        }}>
+                          {(logoPreview || settings.dormitoryLogo) ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              src={logoPreview || settings.dormitoryLogo}
+                              alt="โลโก้หอพัก"
+                              style={{ width: '100%', height: '100%', objectFit: 'cover' }}
+                            />
+                          ) : (
+                            'SB'
+                          )}
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <label
+                              className="btn btn-secondary"
+                              style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', cursor: uploadingLogo ? 'not-allowed' : 'pointer', padding: '8px 14px', fontSize: '0.85rem' }}
+                            >
+                              <MdImage size={16} />
+                              {uploadingLogo ? 'กำลังอัปโหลด...' : 'เปลี่ยนโลโก้'}
+                              <input
+                                type="file"
+                                accept="image/png,image/jpeg,image/webp"
+                                style={{ display: 'none' }}
+                                disabled={uploadingLogo}
+                                onChange={handleLogoFileChange}
+                              />
+                            </label>
+
+                            {settings.dormitoryLogo && (
+                              <button
+                                type="button"
+                                className="btn btn-danger"
+                                disabled={uploadingLogo}
+                                onClick={handleDeleteLogo}
+                                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '8px 14px', fontSize: '0.85rem' }}
+                              >
+                                <MdDelete size={16} /> ใช้โลโก้เริ่มต้น
+                              </button>
+                            )}
+                          </div>
+                          <p style={{ fontSize: '0.75rem', color: 'var(--text-muted)', margin: 0 }}>
+                            แนะนำรูปสี่เหลี่ยมจัตุรัส (PNG, JPG, WebP) ขนาดไม่เกิน 5 MB ระบบจะย่อขนาดให้อัตโนมัติ
+                          </p>
+                        </div>
+                      </div>
+                    </div>
+
                     <div className="form-grid-2">
                       <div className="form-group" style={{ marginBottom: 0 }}>
                         <label className="form-label">ชื่อหอพัก *</label>

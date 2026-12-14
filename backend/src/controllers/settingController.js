@@ -35,6 +35,7 @@ exports.updateSettings = async (req, res, next) => {
   try {
     const allowedFields = [
       'dormitoryName',
+      'dormitoryLogo',
       'address',
       'phone',
       'defaultWaterRate',
@@ -61,6 +62,8 @@ exports.updateSettings = async (req, res, next) => {
         runValidators: true
       });
     }
+
+    invalidateIntegrationCache();
 
     res.json({ success: true, data: settings });
   } catch (error) {
@@ -155,6 +158,60 @@ exports.deleteQrImage = async (req, res, next) => {
   }
 };
 
+// @desc    Upload dormitory logo (stored as lightweight Base64 Data URL in MongoDB for persistence)
+// @route   POST /api/settings/upload-logo
+exports.uploadLogo = async (req, res, next) => {
+  try {
+    const { imageBase64 } = req.body;
+    if (!imageBase64 || typeof imageBase64 !== 'string') {
+      return res.status(400).json({ success: false, message: 'กรุณาเลือกรูปภาพโลโก้' });
+    }
+
+    const validRasterDataUrl = /^data:image\/(png|jpeg|jpg|webp);base64,[A-Za-z0-9+/=]+$/;
+    if (!validRasterDataUrl.test(imageBase64.trim())) {
+      return res.status(400).json({ success: false, message: 'รองรับเฉพาะไฟล์รูปภาพ PNG, JPG หรือ WebP เท่านั้น' });
+    }
+
+    // Limit to ~1MB base64 (~750KB image) to keep MongoDB document light
+    if (imageBase64.length > 1024 * 1024) {
+      return res.status(400).json({ success: false, message: 'ขนาดไฟล์โลโก้ใหญ่เกินไป กรุณาใช้รูปขนาดไม่เกิน 700 KB' });
+    }
+
+    let settings = await Setting.findOne();
+    if (!settings) {
+      settings = await Setting.create({ dormitoryLogo: imageBase64.trim() });
+    } else {
+      settings = await Setting.findByIdAndUpdate(
+        settings._id,
+        { dormitoryLogo: imageBase64.trim() },
+        { new: true }
+      );
+    }
+
+    res.json({ success: true, data: settings });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Delete dormitory logo (revert to default SB badge)
+// @route   DELETE /api/settings/upload-logo
+exports.deleteLogo = async (req, res, next) => {
+  try {
+    let settings = await Setting.findOne();
+    if (!settings) {
+      return res.status(404).json({ success: false, message: 'ไม่พบข้อมูลการตั้งค่า' });
+    }
+
+    settings.dormitoryLogo = '';
+    await settings.save();
+
+    res.json({ success: true, data: settings });
+  } catch (error) {
+    next(error);
+  }
+};
+
 // Build masked integration payload for Admin UI (never sends raw secrets)
 async function buildIntegrationsPayload(req) {
   const [lineCfg, slipokCfg, linkedTenantsCount] = await Promise.all([
@@ -184,8 +241,6 @@ async function buildIntegrationsPayload(req) {
       hasApiKey: Boolean(slipokCfg.apiKey),
       apiKeyMasked: maskSecret(slipokCfg.apiKey),
       apiKeySource: slipokCfg.sources.apiKey,
-      receiverName: slipokCfg.receiverName,
-      receiverNameSource: slipokCfg.sources.receiverName,
       receiverAccount: slipokCfg.receiverAccount,
       receiverAccountSource: slipokCfg.sources.receiverAccount
     }
@@ -215,7 +270,6 @@ exports.updateIntegrations = async (req, res, next) => {
       slipokBranchId,
       slipokApiKey,
       clearSlipokApiKey,
-      slipokReceiverName,
       slipokReceiverAccount
     } = req.body;
 
@@ -243,9 +297,6 @@ exports.updateIntegrations = async (req, res, next) => {
     // Non-secret fields
     if (typeof slipokBranchId === 'string') {
       updates.slipokBranchId = slipokBranchId.trim();
-    }
-    if (typeof slipokReceiverName === 'string') {
-      updates.slipokReceiverName = slipokReceiverName.trim();
     }
     if (typeof slipokReceiverAccount === 'string') {
       updates.slipokReceiverAccount = slipokReceiverAccount.trim();

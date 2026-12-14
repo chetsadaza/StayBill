@@ -5,7 +5,7 @@ const Tenant = require('../models/Tenant');
 const Bill = require('../models/Bill');
 const Setting = require('../models/Setting');
 const SlipVerificationLog = require('../models/SlipVerificationLog');
-const { verifySlipWithSlipOk, parseSlipDate, matchMaskedAccount } = require('../utils/helpers');
+const { verifySlipWithSlipOk, parseSlipDate, verifySlipReceiver } = require('../utils/helpers');
 
 const { processingUsers, processingRefs, processingBills } = require('../utils/slipLocks');
 const { getLineConfig, getSlipOkConfig } = require('../utils/integrationConfig');
@@ -219,7 +219,10 @@ exports.handleWebhook = async (req, res) => {
           const transRef = slipResult.data.transRef;
           const slipAmount = Number(slipResult.data.amount);
           const actualReceiverName = slipResult.data.receiver?.displayName || '';
-          const actualReceiverAccount = slipResult.data.receiver?.account?.value || '';
+          const actualReceiverAccount =
+            slipResult.data.receiver?.account?.value ||
+            slipResult.data.receiver?.proxy?.value ||
+            '';
 
           // Lock transaction reference to prevent double spend
           if (transRef && processingRefs.has(transRef)) {
@@ -260,31 +263,11 @@ exports.handleWebhook = async (req, res) => {
               }
             }
 
-            // Verify receiving bank account (dynamic from DB -> .env)
+            // Standard receiver verification by bank account / PromptPay proxy only
             const slipokCfg = await getSlipOkConfig();
-            const expectedReceiverName = slipokCfg.receiverName;
-            const expectedReceiverAccount = slipokCfg.receiverAccount;
-            let receiverValid = true;
-            let invalidReason = '';
+            const receiverCheck = verifySlipReceiver(slipResult.data, slipokCfg.receiverAccount);
 
-            if (expectedReceiverName) {
-              const names = expectedReceiverName.split(',').map(n => n.trim()).filter(Boolean);
-              const nameMatch = names.length === 0 || names.some(name => actualReceiverName.includes(name));
-              if (!nameMatch) {
-                receiverValid = false;
-                invalidReason = `บัญชีผู้รับเงินปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverName})`;
-              }
-            }
-            if (expectedReceiverAccount && actualReceiverAccount) {
-              const accounts = expectedReceiverAccount.split(',').map(a => a.trim()).filter(Boolean);
-              const accountMatch = accounts.length === 0 || accounts.some(acc => matchMaskedAccount(actualReceiverAccount, acc));
-              if (!accountMatch) {
-                receiverValid = false;
-                invalidReason = `เลขบัญชี/PromptPay ปลายทางไม่ตรงกับหอพัก (โอนไปที่: ${actualReceiverAccount})`;
-              }
-            }
-
-            if (!receiverValid) {
+            if (!receiverCheck.valid) {
               await SlipVerificationLog.create({
                 transRef,
                 room: tenant.room?._id,
@@ -295,14 +278,14 @@ exports.handleWebhook = async (req, res) => {
                 receiverAccount: actualReceiverAccount,
                 transDate: parseSlipDate(slipResult.data),
                 success: false,
-                errorMessage: invalidReason,
+                errorMessage: receiverCheck.reason,
                 slipUrl,
                 source: 'line'
               });
 
               await lineReply(event.replyToken, [{
                 type: 'text',
-                text: `❌ บัญชีปลายทางผู้รับเงินในสลิปไม่ตรงกับบัญชีของหอพักค่ะ\n\nโอนไปที่: ${actualReceiverName || '-'}\n\nกรุณาตรวจสอบและใช้บัญชีที่ถูกต้องของหอพักในการโอนเงินนะคะ`
+                text: `❌ บัญชีปลายทางผู้รับเงินในสลิปไม่ตรงกับบัญชีของหอพักค่ะ\n\nโอนไปที่: ${actualReceiverAccount || actualReceiverName || '-'}\n\nกรุณาตรวจสอบและใช้บัญชีที่ถูกต้องของหอพักในการโอนเงินนะคะ`
               }]);
               continue;
             }

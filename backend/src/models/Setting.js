@@ -5,6 +5,10 @@ const settingSchema = new mongoose.Schema({
     type: String,
     default: 'หอพัก StayBill'
   },
+  dormitoryLogo: {
+    type: String,
+    default: ''
+  },
   address: {
     type: String,
     default: ''
